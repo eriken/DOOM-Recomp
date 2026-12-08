@@ -411,7 +411,7 @@ void I_vulkan_1_dll_vkWaitForFences(CPU *c) {
             RET(VK_SUCCESS); return;
         }
         uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
-        if (now - start >= timeout) { RET(VK_TIMEOUT); return; }
+        if (now - start >= timeout) { static _Atomic int bad; if (bad++ < 20 && timeout) RN_LOG("vkWaitForFences: TIMEOUT after %llu ns (n %u all %d)\n", (unsigned long long)timeout, n, all); RET(VK_TIMEOUT); return; }
         // block on the first unsignaled fence's event, in short slices so waitAll / timeouts stay exact
         for (uint32_t i = 0; i < n; i++) {
             RnSync *f = (RnSync *)(uintptr_t)fs[i];

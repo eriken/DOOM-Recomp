@@ -672,7 +672,9 @@ void I_vulkan_1_dll_vkCmdCopyImageToBuffer(CPU *c) {
 
 // ---- queries: occlusion and pipeline statistics are not counted yet (results read 0, rn_query.m) ----
 void I_vulkan_1_dll_vkCmdBeginQuery(CPU *c) { }
-void I_vulkan_1_dll_vkCmdEndQuery(CPU *c) { }
+// vkCmdEndQuery(cmd, pool, query)
+void rn_query_end(RnCmd *cmd, void *pool, uint32_t q);
+void I_vulkan_1_dll_vkCmdEndQuery(CPU *c) { rn_query_end(PTR(A0), PTR(A1), (uint32_t)A2); }
 
 // ================================================================ swap chain
 // The images are textures of ours the engine renders into; vkQueuePresentKHR copies the presented one into the window

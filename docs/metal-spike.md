@@ -90,10 +90,20 @@ To build and run it:
 command is left as a trap. In the menu, 647 shaders convert (0 failures), 199 of 200 pipelines are made, and over
 200,000 draws run with no GPU errors.
 
+**In a level:** the first campaign level (`resource_ops`, reached from the menu with `RT_INPUT_SCRIPT=
+"32000:enter,5000:enter,5000:enter,25000:space,3000:space"`) renders correctly, with lighting, shadows, the weapon,
+the HUD and motion blur, at 108-120 fps on Metal 3 and Metal 4 (M3 Pro, 120 Hz display). No new shaders appear in
+the level beyond the 647 captured in the menu, and there are no GPU errors.
+
+The `GraphicsAPIWrapper_Vulkan_PC.cpp(1374)` assert came from occlusion queries. The engine reads them with
+`VK_QUERY_RESULT_WAIT_BIT`, and since `vkCmdEndQuery` did nothing they were never available, so the reads returned
+`VK_NOT_READY`. Now an occlusion query becomes available when its command buffer completes and reads 1 ("visible"),
+and occlusion pools skip the CPU-side reset, which raced reads of the previous frame's results. No assert fired in a
+14,000-frame run.
+
 **Not done or checked yet:**
-- gameplay (a level), and comparing frames against the KosmicKrisp build;
+- comparing frames against the KosmicKrisp build;
 - one pipeline fails: a vertex attribute at location 4 is missing from the vertex descriptor;
-- occlusion queries return 0 (`vkCmdBeginQuery` / `End` do nothing);
-- `GraphicsAPIWrapper_Vulkan_PC.cpp(1374)` still asserts every few thousand frames;
+- occlusion queries count no samples (they always read "visible"), so the engine culls nothing with them;
 - the surface-extent asserts at startup;
 - the app bundle (`make app` doesn't carry the shaders yet) and the installer.

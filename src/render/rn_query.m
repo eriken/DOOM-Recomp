@@ -3,7 +3,8 @@
 // boundaries, so a timestamp takes its command buffer's start (top-of-pipe writes, the usual "begin") or end (any
 // later stage) on the GPU-busy clock (rn_frame.m: execution time summed, idle gaps left out), when it completes. The engine commits all of a
 // frame's command buffers together at submit (rn_frame.m), so begin..end spans the frame's GPU work.
-// Values are nanoseconds (timestampPeriod 1, rn_device.m). Other query types read 0.
+// Values are nanoseconds (timestampPeriod 1, rn_device.m). Occlusion queries (DOOM 2016) read 1, "visible", once
+// their command buffer completes: no samples are counted yet (rn_query_end). Other query types read 0.
 #import <Metal/Metal.h>
 #include "rn.h"
 #include "rn_objects.h"
@@ -33,7 +34,7 @@ void I_vulkan_1_dll_vkDestroyQueryPool(CPU *c) { (void)c; }
 // vkCmdResetQueryPool(cmd, pool, first, count)
 void I_vulkan_1_dll_vkCmdResetQueryPool(CPU *c) {
     RnQueryPool *p = PTR(A1); uint32_t first = (uint32_t)A2, count = (uint32_t)A3;
-    if (!p) return;
+    if (!p || p->type == VK_QUERY_TYPE_OCCLUSION) return;   // occlusion reads a constant: a reset made now, on the CPU, would race reads of the last use
     for (uint32_t i = first; i < first + count && i < p->n; i++) p->avail[i] = 0;
 }
 
@@ -50,6 +51,17 @@ void I_vulkan_1_dll_vkCmdWriteTimestamp(CPU *c) {
         p->val[q] = span ? (start ? span->start : span->end) : (uint64_t)((start ? s0 : e0) * 1e9);
         p->avail[q] = 1;
     });
+}
+
+// vkCmdEndQuery for DOOM 2016 (rn_vk.m): the query is available when its command buffer completes, and reads as
+// visible. Without this, reads with VK_QUERY_RESULT_WAIT_BIT return VK_NOT_READY and the engine asserts.
+void rn_query_end(RnCmd *cmd, void *pool, uint32_t q) {
+    RnQueryPool *p = pool;
+    if (!p || q >= p->n) return;
+    p->val[q] = 1;
+    if (!cmd || !cmd->mtl) { p->avail[q] = 1; return; }
+    p->avail[q] = 2;
+    rn_cb_done(cmd->mtl, ^(double s0, double e0, NSError *err) { p->avail[q] = 1; });
 }
 
 // vkGetQueryPoolResults(device, pool, first, count, dataSize, pData, stride, flags)
@@ -72,10 +84,10 @@ void I_vulkan_1_dll_vkGetQueryPoolResults(CPU *c) {
             for (int k = 0; k < 1000 && p->avail[q] == 2; k++) { struct timespec ts = {0, 100000}; nanosleep(&ts, NULL); }
             ok = p->avail[q] == 1;
         }
-        uint64_t v = ok && (p->type == VK_QUERY_TYPE_TIMESTAMP || (uint32_t)p->type == 1000150000u || (uint32_t)p->type == 1000150001u) ? p->val[q] : 0;   // (acceleration structure sizes: rn_query_set)
+        uint64_t v = ok && (p->type == VK_QUERY_TYPE_TIMESTAMP || p->type == VK_QUERY_TYPE_OCCLUSION || (uint32_t)p->type == 1000150000u || (uint32_t)p->type == 1000150001u) ? p->val[q] : 0;   // (acceleration structure sizes: rn_query_set)
         if (ok || partial) { if (b64) wr64(at, v); else wr32(at, (uint32_t)v); }
         if (with_avail) { if (b64) wr64(at + 8, ok); else wr32(at + 4, ok); }
-        if (!ok) r = VK_NOT_READY;
+        if (!ok) { r = VK_NOT_READY; static _Atomic int bad; if (bad++ < 20) RN_LOG("query: NOT_READY pool %p type %d #%u avail %d flags 0x%x\n", (void *)p, (int)p->type, q, q < p->n ? p->avail[q] : -1, flags); }
     }
     RET(r);
 }
@@ -97,7 +109,7 @@ void I_vulkan_1_dll_vkCmdCopyQueryPoolResults(CPU *c) {
         bool b64 = flags & VK_QUERY_RESULT_64_BIT, with_avail = flags & VK_QUERY_RESULT_WITH_AVAILABILITY_BIT;
         for (uint32_t i = 0; i < count && first + i < p->n; i++) {
             uint32_t q = first + i; bool ok = p->avail[q] == 1;
-            uint64_t v = ok && (p->type == VK_QUERY_TYPE_TIMESTAMP || (uint32_t)p->type == 1000150000u || (uint32_t)p->type == 1000150001u) ? p->val[q] : 0;   // (acceleration structure sizes: rn_query_set)
+            uint64_t v = ok && (p->type == VK_QUERY_TYPE_TIMESTAMP || p->type == VK_QUERY_TYPE_OCCLUSION || (uint32_t)p->type == 1000150000u || (uint32_t)p->type == 1000150001u) ? p->val[q] : 0;   // (acceleration structure sizes: rn_query_set)
             uint8_t *at = base + stride * i;
             if (ok || (flags & VK_QUERY_RESULT_PARTIAL_BIT)) { if (b64) memcpy(at, &v, 8); else { uint32_t v32 = (uint32_t)v; memcpy(at, &v32, 4); } }
             if (with_avail) { if (b64) { uint64_t a = ok; memcpy(at + 8, &a, 8); } else { uint32_t a = ok; memcpy(at + 4, &a, 4); } }
