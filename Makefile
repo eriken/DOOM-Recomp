@@ -33,7 +33,36 @@ endif
 # the game's DLLs that contain code, translated as modules (rules below)
 EXTRA_LIBS_FORCE = $(BUILD)/libsuperscriptx64.a $(BUILD)/libbink2w64.a
 
+# SPIKE: RENDERER=metal builds build-metal/boot on DOOM Eternal's native Metal renderer (src/render, from
+# DOOM-Eternal-Recomp): no Vulkan loader or driver; every Vulkan command it has no Metal code for is a trap that logs
+# its engine call site once. The translated code (gen/) is shared: no instruction patches yet.
+RENDERER ?= vulkan
+ifeq ($(RENDERER),metal)
+BUILD     = build-metal
+EXTRA_LIBS_FORCE += $(BUILD)/librender.a
+endif
+
 include $(FW)/recomp.mk
+ifeq ($(RENDERER),metal)
+FW_RT_C := $(filter-out vulkan.c,$(FW_RT_C))
+LDFLAGS += -framework CoreImage -framework ImageIO -framework MetalFX
+# (rn_metalfx.m: DOOM Eternal's DLSS replacement; DOOM 2016 has no DLSS)
+RENDER_SRC = $(filter-out src/render/rn_metalfx.m,$(wildcard src/render/*.m)) $(wildcard src/render/*.c)
+RENDER_OBJ = $(patsubst %,$(BUILD)/render/%.o,$(notdir $(RENDER_SRC)))
+RENDER_HDR = $(wildcard src/render/*.h) $(FW_HDR)
+RENDER_CFLAGS = $(CFLAGS) -O2 -Isrc/render -Wall -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable \
+                -Werror=implicit-function-declaration
+$(BUILD)/render/%.m.o: src/render/%.m $(RENDER_HDR)
+	@mkdir -p $(dir $@)
+	$(CC) $(RENDER_CFLAGS) -fobjc-arc -c $< -o $@
+$(BUILD)/render/%.c.o: src/render/%.c $(RENDER_HDR)
+	@mkdir -p $(dir $@)
+	$(CC) $(RENDER_CFLAGS) -c $< -o $@
+$(BUILD)/librender.a: $(RENDER_OBJ)
+	rm -f $@; ar rcs $@ $^
+render: $(BUILD)/librender.a
+.PHONY: render
+endif
 # The game synchronizes its threads through integer flags and locks, so float and vector accesses don't need
 # x86 ordering (see the framework README, "Memory ordering")
 GEN_CFLAGS += -DRT_RELAX_FP
