@@ -138,6 +138,10 @@ none of them.
 The overlays read 61 fps on KosmicKrisp and 109 on Metal for the same view. That isn't a performance comparison yet:
 the KosmicKrisp build paces presents itself (vsync, frame cap), which wasn't matched.
 
+The surface-extent asserts at startup (`RenderSystem_Vulkan_PC.cpp(597)`, `(598)`) are fixed: the surface reported
+the layer's drawable size, which is only set once a swapchain exists, so it didn't match the engine's window size.
+It now reports the window's client size in guest pixels, as Windows does. (KosmicKrisp has the same asserts, for
+the same reason.)
+
 **Not done or checked yet:**
-- the surface-extent asserts at startup (`RenderSystem_Vulkan_PC.cpp(597)`, `(598)`; KosmicKrisp has them too);
 - the app bundle (`make app` doesn't carry the shaders yet) and the installer.

@@ -413,8 +413,14 @@ void I_vulkan_1_dll_vkCreateWin32SurfaceKHR(CPU *c) {
 }
 // vkGetPhysicalDeviceSurfaceSupportKHR(physicalDevice, family, surface, *supported)
 void I_vulkan_1_dll_vkGetPhysicalDeviceSurfaceSupportKHR(CPU *c) { *(VkBool32 *)PTR(A3) = VK_TRUE; RET(VK_SUCCESS); }
+int rt_window_client_size(uint64_t hwnd, int *cw, int *ch);   // framework window.c
+// currentExtent is the window's client size in guest pixels, as on Windows. The layer's drawable size is only the
+// swapchain's once one exists (rn_vk.m), so before that the engine's check of its own size against it failed
+// (RenderSystem_Vulkan_PC.cpp(597), (598)).
 static void surface_caps(const RnSurface *s, VkSurfaceCapabilitiesKHR *p) {
     CGSize sz = ((__bridge CAMetalLayer *)s->layer).drawableSize;
+    int cw = 0, ch = 0;
+    if (rt_window_client_size(s->hwnd, &cw, &ch) && cw > 0 && ch > 0) sz = CGSizeMake(cw, ch);
     memset(p, 0, sizeof *p);
     p->minImageCount = 2; p->maxImageCount = 3;
     p->currentExtent = (VkExtent2D){(uint32_t)sz.width, (uint32_t)sz.height};
