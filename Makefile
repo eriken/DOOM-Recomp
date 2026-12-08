@@ -1,7 +1,7 @@
 # DOOM (2016) on Recomp-Framework (framework/, a git submodule): static recompilation to native arm64 macOS.
 #   make gen gen-dll gen-bink   translate DOOMx64vk.exe, superscriptx64.dll and bink2w64.dll
 #   make -j8 boot               build the runtime + translated game
-#   make app                    build/DOOM.app
+#   make app                    build/DOOM.app (RENDERER=metal: build-metal/DOOM.app, with its shaders)
 #   make kosmickrisp            build the Vulkan driver from Mesa (with the framework's patches)
 #   make steam-play             register the app with NightSight Recomp (NSR), the Steam Play tool (needs NotProton)
 FW        = framework
@@ -76,6 +76,12 @@ $(BUILD)/spirv-cross/spirv-cross:
 shaders: $(SPIRV_CROSS)
 	$(PYTHON) -I tools/shaders.py $(SPIRV_DIR) $(BUILD)/shaders --source --spirv-cross $(SPIRV_CROSS)
 .PHONY: shaders
+# The app carries the Metal source in Contents/Resources/shaders_msl (rn_pipeline.m looks there first) and no Vulkan
+# driver; a cold start compiles it once (about a second), macOS keeps the result.
+APP_FLAGS += --no-vulkan --resource $(BUILD)/shaders/source=shaders_msl
+app: $(BUILD)/shaders/source/manifest.txt
+$(BUILD)/shaders/source/manifest.txt:
+	@echo "no Metal shaders in $(BUILD)/shaders/source: collect them (RT_RN_SHADER_DUMP=1) and run make RENDERER=metal shaders" >&2; exit 1
 endif
 # The game synchronizes its threads through integer flags and locks, so float and vector accesses don't need
 # x86 ordering (see the framework README, "Memory ordering")

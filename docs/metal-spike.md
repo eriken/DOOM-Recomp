@@ -143,5 +143,10 @@ the layer's drawable size, which is only set once a swapchain exists, so it didn
 It now reports the window's client size in guest pixels, as Windows does. (KosmicKrisp has the same asserts, for
 the same reason.)
 
+`make RENDERER=metal app` builds `build-metal/DOOM.app` with the shaders: the Metal source goes in
+`Contents/Resources/shaders_msl`, where the renderer looks first, and no Vulkan driver goes in. Started from outside
+the repository, the app compiled its 647 shaders from the bundle (3 s cold) and played the level at 120 fps. It
+stops with a message if `make RENDERER=metal shaders` hasn't been run.
+
 **Not done or checked yet:**
-- the app bundle (`make app` doesn't carry the shaders yet) and the installer.
+- the installer.
