@@ -246,6 +246,11 @@ void I_vulkan_1_dll_vkCmdBeginRenderPass(CPU *c) {
             rp.renderTargetWidth = MAX(f->w, 1u); rp.renderTargetHeight = MAX(f->h, 1u);
             rp.defaultRasterSampleCount = 1;
         }
+        void *rn_vis_buffer(void);
+        if (rn_vis_buffer()) {   // occlusion queries count into it (rn_query.m)
+            rp.visibilityResultBuffer = (__bridge id<MTLBuffer>)rn_vis_buffer();
+            rp.visibilityResultType = MTLVisibilityResultTypeAccumulate;
+        }
         cmd->pend_rp = RN_RETAIN(rp);
         cmd->enc_kind = RN_ENC_RENDER;
         cmd->rs.valid = false;
@@ -679,10 +684,12 @@ void I_vulkan_1_dll_vkCmdCopyImageToBuffer(CPU *c) {
     st.copies++;
 }
 
-// ---- queries: occlusion and pipeline statistics are not counted yet (results read 0, rn_query.m) ----
-void I_vulkan_1_dll_vkCmdBeginQuery(CPU *c) { }
-// vkCmdEndQuery(cmd, pool, query)
+// ---- queries: occlusion counts samples (rn_query.m); pipeline statistics are not counted (results read 0) ----
+void rn_query_begin(RnCmd *cmd, void *pool, uint32_t q);
 void rn_query_end(RnCmd *cmd, void *pool, uint32_t q);
+// vkCmdBeginQuery(cmd, pool, query, flags)
+void I_vulkan_1_dll_vkCmdBeginQuery(CPU *c) { rn_query_begin(PTR(A0), PTR(A1), (uint32_t)A2); }
+// vkCmdEndQuery(cmd, pool, query)
 void I_vulkan_1_dll_vkCmdEndQuery(CPU *c) { rn_query_end(PTR(A0), PTR(A1), (uint32_t)A2); }
 
 // ================================================================ swap chain

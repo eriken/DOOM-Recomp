@@ -97,9 +97,9 @@ the level beyond the 647 captured in the menu, and there are no GPU errors.
 
 The `GraphicsAPIWrapper_Vulkan_PC.cpp(1374)` assert came from occlusion queries. The engine reads them with
 `VK_QUERY_RESULT_WAIT_BIT`, and since `vkCmdEndQuery` did nothing they were never available, so the reads returned
-`VK_NOT_READY`. Now an occlusion query becomes available when its command buffer completes and reads 1 ("visible"),
-and occlusion pools skip the CPU-side reset, which raced reads of the previous frame's results. No assert fired in a
-14,000-frame run.
+`VK_NOT_READY`. Now an occlusion query becomes available when its command buffer completes, and occlusion pools skip
+the CPU-side reset, which raced reads of the previous frame's results. No assert fired in a 14,000-frame run. The
+queries now count samples too (see the comparison below).
 
 All 200 pipelines are now made. One vertex shader reads an input (location 4) that its pipeline's vertex input state
 leaves out. Vulkan drivers tolerate that, but Metal refuses the pipeline, so such inputs now read zeros from a small
@@ -113,19 +113,31 @@ in the same PPM format), at 1275x825:
 
 - Main menu and loading screen: the same. The differences are the animated background and the logo's intro animation.
 - Gameplay: brightness, colour, lighting, shadows, fog, the weapon, the HUD and post-processing match (mean
-  difference under 0.2/255 per channel; the HUD cancels out in a pixel diff). The camera is a few pixels off between
-  the runs, so per-pixel numbers aren't meaningful in the world itself.
-- One real difference, in both gameplay shots: the far door in the first corridor has a faint hex panel pattern on
-  Metal (clear on KosmicKrisp), red streaks across it, and the two lamps above it are orange and blue instead of white.
-  The copy code handles row length, image height and block-compressed formats correctly. A likely cause is DOOM 2016's
-  virtual texturing (texture pages streamed in from the GPU's feedback): a surface whose pages aren't streamed in stays
-  coarse. Not investigated yet.
+  difference under 0.2/255 per channel). With the same camera on both builds (the game saves a checkpoint at level
+  load, so the first runs started in different places), 2.6-3% of pixels differ by more than 24/255, all on edges:
+  the weapon's bob and the temporal anti-aliasing jitter.
+- One difference was real: a spotlight's pool of light on the far door of the first corridor and the floor in front
+  of it was missing on Metal, in every frame. (An earlier note here blamed orange and blue lamps above the door: that
+  was game state from the different start, not the renderer.)
+
+**The missing spotlight was occlusion counts.** DOOM 2016 builds its clustered light lists (16x8x24 cells, bindings 24
+and 25 of the forward shader) on the CPU, and it drops a light whose occlusion query counts few samples: it uses
+the count, not only whether it is zero. Queries that always read 1 sample took the door's light out of the list. The
+light data itself was right: the GPU read the same rows the CPU wrote, and those rows put the door outside the one
+light the cell listed. Occlusion queries now count samples with Metal visibility results (`rn_query.m`): one shared
+buffer with a slot per query, given to every render pass, results accumulated across encoders, read when the
+command buffer completes. The counts are plausible (a full-screen query counts 1,051,875 = 1275x825), the door now
+matches KosmicKrisp on Metal 3 and Metal 4, and the frame rate is unchanged (108-120 fps).
+
+How it was found, for the next one: the generated Metal source (`build-metal/shaders/source/*.metal`) is compiled
+at launch, so editing it instruments a shader without a rebuild. The forward shader wrote debug values into an
+8-bit target, read from `dump-now` dumps (Metal 3). That showed which light the door's cell listed, that its bounds
+test failed, that the GPU read what the CPU wrote, and that three lights' cones held the door while the cell listed
+none of them.
 
 The overlays read 61 fps on KosmicKrisp and 109 on Metal for the same view. That isn't a performance comparison yet:
 the KosmicKrisp build paces presents itself (vsync, frame cap), which wasn't matched.
 
 **Not done or checked yet:**
-- the door and lamp difference above;
-- occlusion queries count no samples (they always read "visible"), so the engine culls nothing with them;
-- the surface-extent asserts at startup;
+- the surface-extent asserts at startup (`RenderSystem_Vulkan_PC.cpp(597)`, `(598)`; KosmicKrisp has them too);
 - the app bundle (`make app` doesn't carry the shaders yet) and the installer.

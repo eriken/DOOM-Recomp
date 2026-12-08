@@ -178,6 +178,7 @@ void *rn_cb_encoder(void *cb, int kind, MTLRenderPassDescriptor *rp, void **at) 
         if (rp.stencilAttachment.texture) d.stencilAttachment = rp.stencilAttachment;
         d.renderTargetWidth = rp.renderTargetWidth; d.renderTargetHeight = rp.renderTargetHeight;
         d.defaultRasterSampleCount = rp.defaultRasterSampleCount;
+        d.visibilityResultBuffer = rp.visibilityResultBuffer; d.visibilityResultType = rp.visibilityResultType;
         id<MTL4RenderCommandEncoder> e = [b renderCommandEncoderWithDescriptor:d];
         if (!e) return NULL;
         [e setArgumentTable:TABLE(at, RN_VERT) atStages:MTLRenderStageVertex];

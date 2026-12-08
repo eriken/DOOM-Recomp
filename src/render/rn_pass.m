@@ -107,6 +107,8 @@ void *rn_render_enc(RnCmd *cmd) {
         cmd->enc = e;
         cmd->rs.valid = false;
         rn_order_begin(cmd->enc, RN_ENC_RENDER);
+        void rn_query_encoder(RnCmd *cmd);
+        rn_query_encoder(cmd);
     }
     return cmd->enc;
 }
