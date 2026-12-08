@@ -757,6 +757,38 @@ void I_vulkan_1_dll_vkAcquireNextImageKHR(CPU *c) {
     if (f) f->target = 0;
     RET(VK_SUCCESS);
 }
+// a requested screenshot (RT_INPUT_SCRIPT "shot=/path.ppm", rn_host.c): the presented image as a binary PPM, as the
+// Vulkan build writes it (framework vulkan.c), so frames from the two renderers compare directly
+extern char rn_shot_path[1024];
+extern _Atomic int rn_shot_pending;
+static void shot(void *cb, id b, id<MTLTexture> src, NSUInteger w, NSUInteger h) {
+    id<MTLBuffer> buf = [RN_OBJ(id<MTLDevice>, rn_gpu.mtl) newBufferWithLength:w * h * 4 options:MTLResourceStorageModeShared];
+    if (rn_m4) { rn_resident((__bridge void *)buf, true); rn_resident_commit(); }
+    [b copyFromTexture:src sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0) sourceSize:MTLSizeMake(w, h, 1)
+              toBuffer:buf destinationOffset:0 destinationBytesPerRow:w * 4 destinationBytesPerImage:w * h * 4];
+    bool bgra = src.pixelFormat == MTLPixelFormatBGRA8Unorm || src.pixelFormat == MTLPixelFormatBGRA8Unorm_sRGB;
+    char *path = strdup(rn_shot_path);
+    rn_cb_done(cb, ^(double s0, double e0, NSError *err) {
+        FILE *f = fopen(path, "wb");
+        if (f) {
+            fprintf(f, "P6\n%lu %lu\n255\n", (unsigned long)w, (unsigned long)h);
+            const uint8_t *px = buf.contents;
+            uint8_t *row = malloc(w * 3);
+            for (NSUInteger y = 0; y < h; y++) {
+                for (NSUInteger x = 0; x < w; x++) {
+                    const uint8_t *q = px + (y * w + x) * 4;
+                    row[x * 3] = q[bgra ? 2 : 0]; row[x * 3 + 1] = q[1]; row[x * 3 + 2] = q[bgra ? 0 : 2];
+                }
+                fwrite(row, 1, w * 3, f);
+            }
+            free(row); fclose(f);
+        }
+        RN_LOG("screenshot: %s (%lux%lu, format %lu)%s\n", path, (unsigned long)w, (unsigned long)h, (unsigned long)src.pixelFormat, f ? "" : " could not be written");
+        if (rn_m4) rn_resident((__bridge void *)buf, false);
+        free(path);
+    });
+}
+
 // vkQueuePresentKHR(queue, VkPresentInfoKHR*)
 void I_vulkan_1_dll_vkQueuePresentKHR(CPU *c) {
     const VkPresentInfoKHR *pi = PTR(A1);
@@ -778,6 +810,7 @@ void I_vulkan_1_dll_vkQueuePresentKHR(CPU *c) {
             NSUInteger w = MIN(src.width, d.texture.width), h = MIN(src.height, d.texture.height);
             [b copyFromTexture:src sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0) sourceSize:MTLSizeMake(w, h, 1)
                      toTexture:d.texture destinationSlice:0 destinationLevel:0 destinationOrigin:MTLOriginMake(0, 0, 0)];
+            if (rn_shot_pending && k == 0) { rn_shot_pending = 0; shot(cb, b, src, w, h); }
             rn_order_end((__bridge void *)b, RN_ENC_BLIT);
             [b endEncoding];
             if (rn_m4) {

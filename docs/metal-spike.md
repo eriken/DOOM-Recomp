@@ -105,8 +105,27 @@ All 200 pipelines are now made. One vertex shader reads an input (location 4) th
 leaves out. Vulkan drivers tolerate that, but Metal refuses the pipeline, so such inputs now read zeros from a small
 buffer bound at index 14 (`RN_ZERO_VB`), as MoltenVK does.
 
+**Compared with KosmicKrisp (2026-12-08):** the same scripted run on both builds (`build/boot` from `main`, and
+`build-metal/boot`), with screenshots from the input script (`shot=/path.ppm`; the Metal present now writes them too,
+in the same PPM format), at 1275x825:
+
+    RT_INPUT_SCRIPT="28000:shot=menu.ppm,4000:enter,5000:enter,5000:enter,20000:shot=loading.ppm,5000:space,3000:space,8000:shot=game1.ppm,4000:shot=game2.ppm"
+
+- Main menu and loading screen: the same. The differences are the animated background and the logo's intro animation.
+- Gameplay: brightness, colour, lighting, shadows, fog, the weapon, the HUD and post-processing match (mean
+  difference under 0.2/255 per channel; the HUD cancels out in a pixel diff). The camera is a few pixels off between
+  the runs, so per-pixel numbers aren't meaningful in the world itself.
+- One real difference, in both gameplay shots: the far door in the first corridor has a faint hex panel pattern on
+  Metal (clear on KosmicKrisp), red streaks across it, and the two lamps above it are orange and blue instead of white.
+  The copy code handles row length, image height and block-compressed formats correctly. A likely cause is DOOM 2016's
+  virtual texturing (texture pages streamed in from the GPU's feedback): a surface whose pages aren't streamed in stays
+  coarse. Not investigated yet.
+
+The overlays read 61 fps on KosmicKrisp and 109 on Metal for the same view. That isn't a performance comparison yet:
+the KosmicKrisp build paces presents itself (vsync, frame cap), which wasn't matched.
+
 **Not done or checked yet:**
-- comparing frames against the KosmicKrisp build;
+- the door and lamp difference above;
 - occlusion queries count no samples (they always read "visible"), so the engine culls nothing with them;
 - the surface-extent asserts at startup;
 - the app bundle (`make app` doesn't carry the shaders yet) and the installer.
