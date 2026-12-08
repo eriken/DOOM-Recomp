@@ -184,7 +184,9 @@ through Mesa's compiler on KosmicKrisp). The extra 0.3 GB matches the HUD's GPU 
 Not covered: busier scenes (combat, large areas), higher resolutions (where the GPU difference should matter more),
 power draw, and other Macs.
 
+A launch with no arguments (`open build-metal/DOOM.app`, as a double-click) found the game folder by itself and
+started.
+
 **Not done or checked yet:**
 - why Metal allocates 0.3 GB more GPU memory, and why its GPU time is lower;
 - the benchmark in busier scenes and at higher resolutions;
-- a double-click launch of the installed Metal app (only started with its exe and game folder as arguments).
