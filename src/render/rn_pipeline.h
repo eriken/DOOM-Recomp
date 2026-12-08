@@ -35,6 +35,9 @@ void *rn_shader_function(uint64_t hash);   // retained id<MTLFunction>
 
 // vertex buffer binding b -> Metal buffer index (from the top, clear of argument buffers and push constants)
 #define RN_VB_INDEX(b) (30 - (b))
+// a zero buffer for vertex inputs the shader reads but the pipeline's vertex input state leaves out (Vulkan drivers
+// tolerate that, Metal does not): constant step, so every vertex reads zeros (rn_vk.m binds it when zero_vb is set)
+#define RN_ZERO_VB RN_VB_INDEX(16)
 
 // a render pass cache entry: the target formats pipelines are built for
 typedef struct RnPassInfo { uint32_t ncolor; uint32_t color[8]; uint32_t depth; } RnPassInfo;
@@ -45,7 +48,7 @@ typedef struct RnPipeline {
     RnShaderInfo *stage[RN_STAGES];
     bool compute;                   // mtl: id<MTLComputePipelineState>
     int prim;                       // MTLPrimitiveType
-    int cull; bool ccw, depth_bias, clip, fill_lines, blend_const;
+    int cull; bool ccw, depth_bias, clip, fill_lines, blend_const, zero_vb;
     float blend[4];                 // VkPipelineColorBlendStateCreateInfo.blendConstants (CONSTANT_* factors)
     char name[96];
     // stencil test on: the engine sets the compare and write masks per draw (dynamic state, ctx+0x1b8 bits 28..35),

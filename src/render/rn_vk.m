@@ -473,6 +473,15 @@ static id<MTLRenderCommandEncoder> draw_begin(RnCmd *cmd, RnPipeline **pp) {
             rn_bind_address((__bridge void *)e, cmd->at, RN_VERT, b->gpu + b->offset + vk->vb_off[i], RN_VB_INDEX(i));
         } else [e setVertexBuffer:m offset:b->offset + vk->vb_off[i] atIndex:RN_VB_INDEX(i)];
     }
+    if (p->zero_vb) {   // RN_ZERO_VB: 16 zero bytes, made once
+        static id<MTLBuffer> zero; static dispatch_once_t once;
+        dispatch_once(&once, ^{
+            zero = [RN_OBJ(id<MTLDevice>, rn_gpu.mtl) newBufferWithLength:64 options:MTLResourceStorageModeShared];
+            if (rn_m4) { rn_resident((__bridge void *)zero, true); rn_resident_commit(); }
+        });
+        if (rn_m4) rn_bind_address((__bridge void *)e, cmd->at, RN_VERT, zero.gpuAddress, RN_ZERO_VB);
+        else [e setVertexBuffer:zero offset:0 atIndex:RN_ZERO_VB];
+    }
     // descriptor sets
     Uses u = {0};
     if (p->stage[RN_VERT]) bind_sets((__bridge void *)e, cmd, p->stage[RN_VERT], RN_VERT, BP_GFX, &u);

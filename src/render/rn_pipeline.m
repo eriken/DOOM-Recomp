@@ -362,6 +362,21 @@ static bool is_depth(MTLPixelFormat f) {
     return f == MTLPixelFormatDepth32Float || f == MTLPixelFormatDepth16Unorm || f == MTLPixelFormatDepth32Float_Stencil8;
 }
 
+// the vertex format a shader input of this type reads from the zero buffer
+static MTLVertexFormat zero_format(MTLDataType t) {
+    switch (t) {
+    case MTLDataTypeFloat: return MTLVertexFormatFloat;   case MTLDataTypeFloat2: return MTLVertexFormatFloat2;
+    case MTLDataTypeFloat3: return MTLVertexFormatFloat3; case MTLDataTypeFloat4: return MTLVertexFormatFloat4;
+    case MTLDataTypeHalf: return MTLVertexFormatHalf;     case MTLDataTypeHalf2: return MTLVertexFormatHalf2;
+    case MTLDataTypeHalf3: return MTLVertexFormatHalf3;   case MTLDataTypeHalf4: return MTLVertexFormatHalf4;
+    case MTLDataTypeInt: return MTLVertexFormatInt;       case MTLDataTypeInt2: return MTLVertexFormatInt2;
+    case MTLDataTypeInt3: return MTLVertexFormatInt3;     case MTLDataTypeInt4: return MTLVertexFormatInt4;
+    case MTLDataTypeUInt: return MTLVertexFormatUInt;     case MTLDataTypeUInt2: return MTLVertexFormatUInt2;
+    case MTLDataTypeUInt3: return MTLVertexFormatUInt3;   case MTLDataTypeUInt4: return MTLVertexFormatUInt4;
+    default: return MTLVertexFormatInvalid;
+    }
+}
+
 RnPipeline *rn_pipeline_graphics(const VkGraphicsPipelineCreateInfo *ci) {
     id<MTLDevice> dev = RN_OBJ(id<MTLDevice>, rn_gpu.mtl);
     RnPipeline *p = calloc(1, sizeof *p);
@@ -384,8 +399,10 @@ RnPipeline *rn_pipeline_graphics(const VkGraphicsPipelineCreateInfo *ci) {
     if (!d.vertexFunction) { free(p); return NULL; }
     // vertex input: binding b -> buffer index RN_VB_INDEX(b)
     const VkPipelineVertexInputStateCreateInfo *vi = ci->pVertexInputState;
+    MTLVertexDescriptor *vd = [MTLVertexDescriptor vertexDescriptor];
+    bool have_vd = false;
     if (vi && vi->vertexAttributeDescriptionCount) {
-        MTLVertexDescriptor *vd = [MTLVertexDescriptor vertexDescriptor];
+        have_vd = true;
         for (uint32_t i = 0; i < vi->vertexAttributeDescriptionCount; i++) {
             const VkVertexInputAttributeDescription *a = &vi->pVertexAttributeDescriptions[i];
             MTLVertexFormat f = vertex_format(a->format);
@@ -402,8 +419,22 @@ RnPipeline *rn_pipeline_graphics(const VkGraphicsPipelineCreateInfo *ci) {
                            : b->inputRate == VK_VERTEX_INPUT_RATE_INSTANCE ? MTLVertexStepFunctionPerInstance : MTLVertexStepFunctionPerVertex;
             if (l.stepFunction == MTLVertexStepFunctionConstant) l.stepRate = 0;
         }
-        d.vertexDescriptor = vd;
     }
+    // inputs the shader reads that the vertex input state leaves out read zeros (RN_ZERO_VB)
+    for (MTLVertexAttribute *va in d.vertexFunction.vertexAttributes) {
+        if (!va.active || vd.attributes[va.attributeIndex].format != MTLVertexFormatInvalid) continue;
+        MTLVertexFormat f = zero_format(va.attributeType);
+        if (f == MTLVertexFormatInvalid) continue;
+        vd.attributes[va.attributeIndex].format = f;
+        vd.attributes[va.attributeIndex].offset = 0;
+        vd.attributes[va.attributeIndex].bufferIndex = RN_ZERO_VB;
+        vd.layouts[RN_ZERO_VB].stride = 16;
+        vd.layouts[RN_ZERO_VB].stepFunction = MTLVertexStepFunctionConstant;
+        vd.layouts[RN_ZERO_VB].stepRate = 0;
+        p->zero_vb = have_vd = true;
+        static int said; if (said++ < 8) RN_LOG("pipeline %s: vertex input %lu not in the vertex input state, reads zeros\n", p->name, (unsigned long)va.attributeIndex);
+    }
+    if (have_vd) d.vertexDescriptor = vd;
     // targets
     RnPassInfo *pass = (RnPassInfo *)(uintptr_t)ci->renderPass;
     const VkPipelineColorBlendStateCreateInfo *cb = ci->pColorBlendState;

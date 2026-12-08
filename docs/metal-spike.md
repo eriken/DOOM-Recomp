@@ -101,9 +101,12 @@ The `GraphicsAPIWrapper_Vulkan_PC.cpp(1374)` assert came from occlusion queries.
 and occlusion pools skip the CPU-side reset, which raced reads of the previous frame's results. No assert fired in a
 14,000-frame run.
 
+All 200 pipelines are now made. One vertex shader reads an input (location 4) that its pipeline's vertex input state
+leaves out. Vulkan drivers tolerate that, but Metal refuses the pipeline, so such inputs now read zeros from a small
+buffer bound at index 14 (`RN_ZERO_VB`), as MoltenVK does.
+
 **Not done or checked yet:**
 - comparing frames against the KosmicKrisp build;
-- one pipeline fails: a vertex attribute at location 4 is missing from the vertex descriptor;
 - occlusion queries count no samples (they always read "visible"), so the engine culls nothing with them;
 - the surface-extent asserts at startup;
 - the app bundle (`make app` doesn't carry the shaders yet) and the installer.
