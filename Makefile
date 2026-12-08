@@ -63,16 +63,20 @@ $(BUILD)/librender.a: $(RENDER_OBJ)
 render: $(BUILD)/librender.a
 .PHONY: render
 
-# Shaders: a run with RT_RN_SHADER_DUMP=1 collects the engine's SPIR-V; `make RENDERER=metal shaders` converts it to
-# Metal source in build-metal/shaders/source (tools/shaders.py), which the app compiles when it starts. SPIRV-Cross is
-# built from the framework's copy (framework/third_party/spirv-cross).
+# Shaders: a run with RT_RN_SHADER_DUMP=1 collects the engine's SPIR-V (or the capture run, scripts/build.sh:
+# RT_RN_SHADER_CAPTURE=<folder>); `make RENDERER=metal shaders` converts it to Metal source in
+# build-metal/shaders/source (tools/shaders.py), which the app compiles when it starts. SPIRV-Cross's command line
+# tool is built from the framework's copy (framework/third_party/spirv-cross) with clang++ alone, so the build needs
+# nothing beyond Apple's Command Line Tools.
 SPIRV_DIR ?= $(HOME)/Library/Caches/DOOM-recomp-metal/spirv
 SPIRV_CROSS ?= $(BUILD)/spirv-cross/spirv-cross
+SPIRV_CROSS_SRC = main spirv_cfg spirv_cpp spirv_cross spirv_cross_parsed_ir spirv_cross_util spirv_glsl spirv_hlsl \
+                  spirv_msl spirv_parser spirv_reflect
 $(BUILD)/spirv-cross/spirv-cross:
-	git -C $(FW) submodule update --init third_party/spirv-cross
-	cmake -S $(FW)/third_party/spirv-cross -B $(BUILD)/spirv-cross -G Ninja -DCMAKE_BUILD_TYPE=Release \
-	    -DSPIRV_CROSS_ENABLE_TESTS=OFF -DSPIRV_CROSS_SHARED=OFF -DSPIRV_CROSS_STATIC=ON -DSPIRV_CROSS_CLI=ON
-	ninja -C $(BUILD)/spirv-cross spirv-cross
+	@[ -f $(FW)/third_party/spirv-cross/spirv_msl.cpp ] || git -C $(FW) submodule update --init third_party/spirv-cross
+	@mkdir -p $(dir $@)
+	xcrun clang++ -std=c++11 -O2 -I$(FW)/third_party/spirv-cross \
+	    $(foreach f,$(SPIRV_CROSS_SRC),$(FW)/third_party/spirv-cross/$(f).cpp) -o $@
 shaders: $(SPIRV_CROSS)
 	$(PYTHON) -I tools/shaders.py $(SPIRV_DIR) $(BUILD)/shaders --source --spirv-cross $(SPIRV_CROSS)
 .PHONY: shaders

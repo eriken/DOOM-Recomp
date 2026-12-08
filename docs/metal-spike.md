@@ -148,5 +148,15 @@ the same reason.)
 the repository, the app compiled its 647 shaders from the bundle (3 s cold) and played the level at 120 fps. It
 stops with a message if `make RENDERER=metal shaders` hasn't been run.
 
+**The installer:** `RENDERER=metal setup/macos/build_installer.sh` makes `DOOM-Recomp-Metal-macOS.dmg` (13 MB): the
+source and no Vulkan driver. Its `scripts/build.sh` builds on the Metal renderer and collects the shaders from the
+user's own copy of the game: a capture run (`RT_RN_SHADER_CAPTURE`) starts the game, which creates all 647 shaders as
+it starts, and quits by itself after about 15 seconds; `make shaders` converts them. SPIRV-Cross is now built with
+`clang++` alone (no cmake or ninja), so Apple's Command Line Tools are still all a user needs. A clean build from the
+installer's source made an app that played the level at 120 fps, and its shaders were identical to the ones tested
+here. Two fixes came with it: the capture no longer waits for a ray tracing pipeline DOOM 2016 never creates, and the
+framework's `ShowCursor` no longer deadlocks with a mouse move at startup (framework branch `metal-spike` on the
+fork).
+
 **Not done or checked yet:**
-- the installer.
+- a double-click launch of the installed Metal app (only started with its exe and game folder as arguments).

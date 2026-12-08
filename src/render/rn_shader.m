@@ -46,10 +46,8 @@ static const char *dump_dir(void) {
 }
 
 // The capture run (RT_RN_SHADER_CAPTURE=<folder>, scripts/build.sh): a build with no shaders yet starts the game
-// once to collect them from the engine, which creates every render program's stages as it starts and the ray tracing
-// ones when ray tracing is switched on (forced here, as RT_RN_RT_FORCE does, where the GPU has it). Nothing is drawn
-// meanwhile. It ends by itself: frames are being presented, the ray tracing pipeline exists (or cannot), and no new
-// shader has come for a while. Exit status 0: complete; 3: it gave up waiting.
+// once to collect them from the engine, which creates every render program's stages as it starts. Nothing is drawn
+// meanwhile. It ends by itself: frames are being presented and no new shader has come for a while. Exit status 0: complete; 3: it gave up waiting.
 _Atomic uint64_t rn_capture_presents;   // rn_frame.m
 _Atomic int rn_capture_rt;              // rn_rt.m: the ray tracing pipeline was created
 static _Atomic uint64_t capture_last; static _Atomic uint32_t capture_n;
@@ -59,12 +57,11 @@ static void *capture_watch(void *arg) {
     for (;;) {
         usleep(500000);
         uint64_t now = rn_now();
-        bool ready = rn_capture_presents >= 120 && (rn_capture_rt || !rn_rt_enabled());
+        bool ready = rn_capture_presents >= 120;   // (DOOM 2016 has no ray tracing: no ray tracing pipeline to wait for)
         double idle = (now - capture_last) / 1e9, all = (now - t0) / 1e9;
         if ((ready && idle > 8) || all > 300) {
-            RN_LOG("capture: %u shaders in %.0f s (%llu frames, ray tracing pipeline %s)%s\n", (unsigned)capture_n, all,
-                   (unsigned long long)rn_capture_presents, rn_capture_rt ? "seen" : rn_rt_enabled() ? "not seen" : "not offered on this GPU",
-                   ready ? "" : ": gave up waiting");
+            RN_LOG("capture: %u shaders in %.0f s (%llu frames)%s\n", (unsigned)capture_n, all,
+                   (unsigned long long)rn_capture_presents, ready ? "" : ": gave up waiting");
             _exit(ready ? 0 : 3);
         }
     }

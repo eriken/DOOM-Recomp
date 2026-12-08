@@ -5,7 +5,7 @@
 // Unlike a normal installer it carries no game: it carries this project's source
 // (Contents/Resources/source) and builds the game from the user's own copy of
 // DOOM (2016), by running scripts/build.sh in a work folder. The KosmicKrisp Vulkan driver (built from
-// Mesa source) comes prebuilt in source/prebuilt/kosmickrisp.
+// Mesa source) comes prebuilt in source/prebuilt/kosmickrisp; the Metal installer has none (source/RENDERER).
 //
 // build_installer.sh compiles this into "Install DOOM Recomp.app".
 
@@ -512,8 +512,9 @@ final class Installation {
         throw InstallError.failed("Apple's Command Line Tools are required. Install them from the window macOS just opened, then run Setup again.")
     }
 
-    // Runs scripts/build.sh, streaming its output; "==> [n/6]" lines drive the progress bar.
-    private func build(in source: URL, game: URL) throws {
+    // Runs scripts/build.sh, streaming its output; "==> [n/6]" lines drive the progress bar, and its last line,
+    // "Built: <path>", names the app (build/ or, for the Metal renderer, build-metal/).
+    private func build(in source: URL, game: URL) throws -> URL {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/bash")
         p.arguments = [source.appendingPathComponent("scripts/build.sh").path, game.path]
@@ -525,6 +526,7 @@ final class Installation {
         p.standardOutput = pipe
         p.standardError = pipe
         var buffer = Data()
+        var built = source.appendingPathComponent("build/\(gameAppName).app")
         let steps = 6.0
         pipe.fileHandleForReading.readabilityHandler = { h in
             let chunk = h.availableData
@@ -536,6 +538,7 @@ final class Installation {
                 if line.hasPrefix("==> ["), let n = Double(line.dropFirst(5).prefix(while: { $0.isNumber })) {
                     self.setProgress(0.05 + 0.85 * (n - 1) / steps)
                 }
+                if line.hasPrefix("Built: ") { built = URL(fileURLWithPath: String(line.dropFirst(7))) }
                 if !line.isEmpty { self.log(line) }
             }
         }
@@ -545,6 +548,7 @@ final class Installation {
         if p.terminationStatus != 0 {
             throw InstallError.failed("Building \(appName) failed. The details are listed above.")
         }
+        return built
     }
 
     func run() throws {
@@ -563,10 +567,9 @@ final class Installation {
         try fm.copyItem(at: state.sourceDir, to: source)
         setProgress(0.05)
 
-        try build(in: source, game: game)
+        let built = try build(in: source, game: game)
 
         // Install the app.
-        let built = source.appendingPathComponent("build/\(gameAppName).app")
         let app = state.installedApp
         log("Output folder: \(state.installDir.path)")
         do {

@@ -11,7 +11,11 @@
 # Requirements: Apple's Command Line Tools (xcode-select --install) and an internet connection
 # the first time (two Python packages, Capstone and LIEF, are downloaded into .venv).
 #
-# Progress lines start with "==> [n/6]" so the installer can follow along.
+# Progress lines start with "==> [n/6]" so the installer can follow along; the last line names the app.
+#
+# RENDERER=metal (or a RENDERER file at the top of the source, which the Metal installer writes) builds on the
+# native Metal renderer instead of the KosmicKrisp Vulkan driver. Its shaders come from your copy of the game too:
+# the game is started once, for about 15 seconds, to collect them, and they are converted to Metal source.
 
 set -euo pipefail
 
@@ -46,6 +50,10 @@ SHA_EXE_STEAM="3d8b4393649f80bdae85c19ae2c985c45ec9ac54f74ab04a18816e30ead63c21"
 SHA_EXE_GOG="a32df8ffa042090f14fe0a200f1c5d7dddf9c947fac223916c252f826f1ecf11"      # DOOMx64vk.exe (GOG)
 SHA_SUPERSCRIPT="dda81d1ee6c4e6de702b91ab12676cb13b6561bad7fbafa0f512da494381f5fb"  # superscriptx64.dll
 SHA_BINK="c50d3f534986cb6b3f0eb32ecc9abc036d2bb670f85280c3ec10c5fdfe4f6b97"         # bink2w64.dll
+
+RENDERER="${RENDERER:-$(cat "$ROOT/RENDERER" 2>/dev/null || echo vulkan)}"
+case "$RENDERER" in vulkan) BUILD=build ;; metal) BUILD=build-metal ;; *) die "RENDERER is vulkan or metal, not '$RENDERER'" ;; esac
+export RENDERER
 
 step 1 "Checking requirements"
 for t in clang make python3 codesign ar; do
@@ -90,16 +98,35 @@ step 5 "Compiling (this takes several minutes)"
 make -s -j"$(sysctl -n hw.ncpu)" boot
 
 step 6 "Packaging the app"
-# The KosmicKrisp Vulkan driver: prebuilt in the installer (prebuilt/kosmickrisp), or built from Mesa
-# source with `make kosmickrisp` (needs Homebrew's llvm, libclc and spirv-llvm-translator).
-if [[ -d "$ROOT/prebuilt/kosmickrisp" ]]; then
-    rm -rf build/kosmickrisp && cp -R "$ROOT/prebuilt/kosmickrisp" build/kosmickrisp
-elif [[ ! -d build/kosmickrisp ]]; then
-    echo "note: no prebuilt KosmicKrisp; the app will use a system install (/usr/local/share/vulkan/icd.d)"
+if [[ "$RENDERER" == metal ]]; then
+    # The shaders: the game creates all of them as it starts. The capture run opens the game's window, draws
+    # nothing, and quits by itself once no new shader has come for a while (exit status 3: it gave up waiting).
+    echo "    collecting the game's shaders (the game's window opens for a few seconds)"
+    rm -rf "$BUILD/spirv"
+    status=0
+    RT_RN_SHADER_CAPTURE="$ROOT/$BUILD/spirv" "$BUILD/boot" orig.exe "$GAME" +com_skipIntroVideo 1 >/dev/null 2>&1 &
+    pid=$!
+    ( sleep 420; kill -9 "$pid" 2>/dev/null ) &   # a run that hangs before its first shader never quits by itself
+    watchdog=$!
+    wait "$pid" || status=$?
+    kill "$watchdog" 2>/dev/null || true
+    count=$(ls "$BUILD/spirv" 2>/dev/null | grep -c '\.spv$' || true)
+    [[ $status -eq 0 ]] || echo "note: the shader capture ended with status $status after $count shaders"
+    [[ $count -gt 0 ]] || die "no shaders were collected from the game"
+    echo "    converting $count shaders to Metal"
+    make -s shaders SPIRV_DIR="$ROOT/$BUILD/spirv"
+else
+    # The KosmicKrisp Vulkan driver: prebuilt in the installer (prebuilt/kosmickrisp), or built from Mesa
+    # source with `make kosmickrisp` (needs Homebrew's llvm, libclc and spirv-llvm-translator).
+    if [[ -d "$ROOT/prebuilt/kosmickrisp" ]]; then
+        rm -rf build/kosmickrisp && cp -R "$ROOT/prebuilt/kosmickrisp" build/kosmickrisp
+    elif [[ ! -d build/kosmickrisp ]]; then
+        echo "note: no prebuilt KosmicKrisp; the app will use a system install (/usr/local/share/vulkan/icd.d)"
+    fi
 fi
 make -s app
 # remember the game folder, so the app does not have to ask
 mkdir -p "$HOME/Library/Application Support/doom-recomp"
 printf '%s\n' "$GAME" > "$HOME/Library/Application Support/doom-recomp/game-dir.txt"
 
-echo "Built: $ROOT/build/DOOM.app"
+echo "Built: $ROOT/$BUILD/DOOM.app"
