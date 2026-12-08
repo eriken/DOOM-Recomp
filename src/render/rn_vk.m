@@ -1,12 +1,8 @@
-// DOOM (2016)'s Vulkan 1.0 recording on Metal, at the API level.
-//
-// DOOM Eternal's renderer replaces the engine functions that record its frames (rn_pass.m, rn_draw.m, rn_frame.m's
-// swap chain). DOOM 2016 records plain Vulkan 1.0 (render passes and framebuffers, vkCmdBind*, vkCmdDraw*, dynamic
-// viewport / scissor / stencil / depth bias state), so here the commands themselves are implemented, reading the
-// engine's Vulkan structs. What Eternal's renderer already does the Vulkan way is used as it is: devices, memory,
-// images, samplers, descriptor sets (rn_device.m, rn_resource.m, rn_image.m, rn_descriptor.m), pipelines from create
-// infos (rn_pipeline.m), the shader library and its manifest (tools/shaders.py), command buffers and encoders
-// (rn_frame.m, rn_mtl.m) and the argument ring (rn_draw.m).
+// DOOM (2016)'s Vulkan 1.0 recording on Metal. The game records plain Vulkan 1.0 (render passes and framebuffers,
+// vkCmdBind*, vkCmdDraw*, dynamic viewport / scissor / stencil / depth bias state), so the commands themselves are
+// implemented here, reading the engine's Vulkan structs. Devices, memory, images, samplers and descriptor sets are in
+// rn_device.m, rn_resource.m, rn_image.m and rn_descriptor.m; pipelines in rn_pipeline.m; command buffers, encoders
+// and the argument ring in rn_frame.m, rn_mtl.m and rn_draw.m.
 //
 // State the engine binds or sets lives in the command buffer's RnVk and is applied at each draw or dispatch.
 // Descriptor sets become tier-2 argument buffers in the ring per stage, as the shader's manifest lays them out, with
@@ -49,7 +45,7 @@ static RnVk *vk_of(RnCmd *cmd) {
 static struct { _Atomic uint64_t draws, no_pass, no_pipe, dispatches, copies; } st;
 
 // ================================================================ objects
-// ---- shader modules: the engine's SPIR-V, as Eternal's shader objects (rn_shader.m) ----
+// ---- shader modules: the engine's SPIR-V (rn_shader.m) ----
 // vkCreateShaderModule(device, VkShaderModuleCreateInfo*, alloc, *module)
 void I_vulkan_1_dll_vkCreateShaderModule(CPU *c) {
     const VkShaderModuleCreateInfo *ci = PTR(A1);
@@ -302,6 +298,13 @@ void rn_vk_bind_sets(RnCmd *cmd, uint32_t bp, uint32_t first, uint32_t n, const 
         }
     }
     if (d != ndyn) { static int said; if (said++ < 8) RN_LOG("bind sets: %u dynamic offsets given, %u dynamic buffers\n", ndyn, d); }
+}
+// vkCmdBindPipeline(cmd, bindPoint, pipeline)
+void I_vulkan_1_dll_vkCmdBindPipeline(CPU *c) { RnCmd *cmd = PTR(A0); if (cmd) rn_vk_bind_pipeline(cmd, (uint32_t)A1, PTR(A2)); }
+// vkCmdBindDescriptorSets(cmd, bindPoint, layout, first, count, sets, dynamicCount, dynamicOffsets)
+void I_vulkan_1_dll_vkCmdBindDescriptorSets(CPU *c) {
+    RnCmd *cmd = PTR(A0);
+    if (cmd) rn_vk_bind_sets(cmd, (uint32_t)A1, (uint32_t)A3, (uint32_t)AN(4), PTR(AN(5)), (uint32_t)AN(6), AN(6) ? PTR(AN(7)) : NULL);
 }
 // vkCmdBindVertexBuffers(cmd, first, count, buffers, offsets)
 void I_vulkan_1_dll_vkCmdBindVertexBuffers(CPU *c) {
@@ -694,7 +697,7 @@ void I_vulkan_1_dll_vkCmdEndQuery(CPU *c) { rn_query_end(PTR(A0), PTR(A1), (uint
 
 // ================================================================ swap chain
 // The images are textures of ours the engine renders into; vkQueuePresentKHR copies the presented one into the window
-// layer's next drawable, as Eternal's present does (rn_frame.m).
+// layer's next drawable.
 #define SWAP_MAX 3
 typedef struct RnVkSwap { RnImage *img[SWAP_MAX]; uint32_t n, next; void *layer; VkExtent2D extent; } RnVkSwap;
 // vkCreateSwapchainKHR(device, VkSwapchainCreateInfoKHR*, alloc, *swapchain)

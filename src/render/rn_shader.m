@@ -1,12 +1,9 @@
-// id Tech 7's shaders on Metal (RE1 style: the engine's own shader objects).
+// Shader modules: the game ships its stages as SPIR-V, the input of the build-time conversion to Metal
+// (SPIRV-Cross -> MSL, tools/shaders.py), nothing more: no Vulkan runs. vkCreateShaderModule (rn_vk.m) keeps the
+// SPIR-V and its hash in an RnShader (rn_shader_new); the hash names the shader's Metal function.
 //
-// A render program (idDeclRenderProg) carries up to 7 stage blobs (+0x2a50 + 0x18*k: {data, size}) and creates a
-// shader object for each (141c128a0 -> 141c12a20, into +0x2b40[k]). The game ships the stages as SPIR-V; it is the
-// input of the build-time conversion to Metal (SPIRV-Cross -> MSL -> metallib), nothing more: no Vulkan runs.
-//
-// 141c12a20 (rn_shader_create): the shader object is an RnShader holding the SPIR-V and its hash. With
-// RT_RN_SHADER_DUMP=1 every new blob is written to ~/Library/Caches/DOOM-recomp-metal/spirv/<hash>.spv, the input
-// of tools/shaders.py (MSL and the metallib the renderer loads).
+// Collecting the SPIR-V: RT_RN_SHADER_CAPTURE=<folder> (the capture run, below) or RT_RN_SHADER_DUMP=1
+// (~/Library/Caches/DOOM-recomp-metal/spirv/<hash>.spv) write every new module as <hash>.spv.
 #import <Metal/Metal.h>
 #include <sys/stat.h>
 #include <pthread.h>
@@ -15,7 +12,6 @@
 #include "rn.h"
 #include "rn_objects.h"
 #include "rn_pipeline.h"
-
 
 static uint64_t fnv64(const uint8_t *p, size_t n) {
     uint64_t h = 0xcbf29ce484222325ull;
@@ -49,7 +45,6 @@ static const char *dump_dir(void) {
 // once to collect them from the engine, which creates every render program's stages as it starts. Nothing is drawn
 // meanwhile. It ends by itself: frames are being presented and no new shader has come for a while. Exit status 0: complete; 3: it gave up waiting.
 _Atomic uint64_t rn_capture_presents;   // rn_frame.m
-_Atomic int rn_capture_rt;              // rn_rt.m: the ray tracing pipeline was created
 static _Atomic uint64_t capture_last; static _Atomic uint32_t capture_n;
 bool rn_capturing(void) { static int on = -1; if (on < 0) { const char *e = getenv("RT_RN_SHADER_CAPTURE"); on = e && *e; } return on; }
 static void *capture_watch(void *arg) {
@@ -57,7 +52,7 @@ static void *capture_watch(void *arg) {
     for (;;) {
         usleep(500000);
         uint64_t now = rn_now();
-        bool ready = rn_capture_presents >= 120;   // (DOOM 2016 has no ray tracing: no ray tracing pipeline to wait for)
+        bool ready = rn_capture_presents >= 120;
         double idle = (now - capture_last) / 1e9, all = (now - t0) / 1e9;
         if ((ready && idle > 8) || all > 300) {
             RN_LOG("capture: %u shaders in %.0f s (%llu frames)%s\n", (unsigned)capture_n, all,
@@ -66,15 +61,6 @@ static void *capture_watch(void *arg) {
         }
     }
     return NULL;
-}
-// 141c12a20(const {data, size} *blob, const char *name, RnShader **out)
-void rn_shader_create(CPU *c) {
-    uint64_t blob = A0, name = A1, out = A2;
-    RnShader *old = PTR(rd64(out));
-    if (old) { free(old->spirv); free(old); wr64(out, 0); }
-    int64_t size = (int64_t)rd64(blob + 8);
-    if (size <= 0) return;
-    wr64(out, RN_TOKEN(rn_shader_new(PTR(rd64(blob)), (size_t)size, name ? (const char *)PTR(name) : NULL)));
 }
 RnShader *rn_shader_new(const void *data_, size_t size, const char *name) {
     const uint8_t *data = data_;

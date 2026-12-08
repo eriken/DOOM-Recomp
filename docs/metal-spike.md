@@ -187,6 +187,23 @@ power draw, and other Macs.
 A launch with no arguments (`open build-metal/DOOM.app`, as a double-click) found the game folder by itself and
 started.
 
+**Cleanup (2026-12-08):** the renderer now holds only what DOOM 2016 runs. A coverage run (Metal 4 and Metal 3,
+clang's profile counters) showed which of its 522 functions ran; what never could was taken out:
+- DOOM Eternal's engine hooks: its draw body, render pass and swap chain code, transfer ring, image streaming and
+  every `GA()` engine address (`rn_engine.m`, `rn_copy.m`, `rn_image_native.m` and most of `rn_draw.m`,
+  `rn_pass.m`, `rn_frame.m`, `rn_upload.m`);
+- ray tracing (`rn_rt.m`, `tools/rt_glue.py`, `tools/rt_shaders.py`), sparse buffers, MetalFX (`rn_metalfx.m`) and
+  HDR output, none of which DOOM 2016 asks for. The device offers what the game uses: Vulkan 1.0 with surface,
+  win32_surface and swapchain (the exe names no other extension it can use);
+- debug aids nothing reads any more (the GPU pass profiler, skip-by-name, the hitch log, live override files).
+  Kept: `RT_RN_TRACE`, `RT_RN_STRICT`, `RT_RN_METAL3`, `RT_RN_FAMILY`, `RT_RN_MAX_FRAMES`, `RT_RN_TRACKED`,
+  `RT_RN_NO_ORDER`, `RT_RN_DUMP_FRAME` / `dump-now` and `snap-now` (Metal 3), `RT_RN_LOG_PIPE`, the shader dump.
+
+`src/render` went from about 8,100 to 4,000 lines. The shader conversion's output is byte for byte the same, and Metal
+4, Metal 3 and the KosmicKrisp build all render the first level as before.
+
 **Not done or checked yet:**
 - why Metal allocates 0.3 GB more GPU memory, and why its GPU time is lower;
 - the benchmark in busier scenes and at higher resolutions;
+- shaders the engine creates after the capture run are converted with `tools/shaders.py`, which the app finds only
+  next to its build (the app does not carry `Resources/shadertools`): an app moved away from its source tree misses them.

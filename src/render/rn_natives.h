@@ -7,9 +7,6 @@
 #define RN_NATIVE_vkCmdPipelineBarrier 1
 // rn_mtl.m: waiting for the GPU
 #define RN_NATIVE_vkDeviceWaitIdle 1
-// rn_resource.m: sparse buffer binding (Metal 4)
-#define RN_NATIVE_vkQueueBindSparse 1
-#define RN_NATIVE_vkSetHdrMetadataEXT 1
 #define RN_NATIVE_vkGetInstanceProcAddr 1
 #define RN_NATIVE_vkEnumerateInstanceExtensionProperties 1
 #define RN_NATIVE_vkEnumerateDeviceExtensionProperties 1
@@ -17,16 +14,12 @@
 #define RN_NATIVE_vkDestroyInstance 1
 #define RN_NATIVE_vkEnumeratePhysicalDevices 1
 #define RN_NATIVE_vkGetPhysicalDeviceProperties 1
-#define RN_NATIVE_vkGetPhysicalDeviceProperties2 1
-#define RN_NATIVE_vkGetPhysicalDeviceFeatures2 1
 #define RN_NATIVE_vkGetPhysicalDeviceQueueFamilyProperties 1
 #define RN_NATIVE_vkGetPhysicalDeviceMemoryProperties 1
 #define RN_NATIVE_vkGetPhysicalDeviceFormatProperties 1
-#define RN_NATIVE_vkGetPhysicalDeviceFormatProperties2KHR 1
 #define RN_NATIVE_vkCreateWin32SurfaceKHR 1
 #define RN_NATIVE_vkGetPhysicalDeviceSurfaceSupportKHR 1
 #define RN_NATIVE_vkGetPhysicalDeviceSurfaceCapabilitiesKHR 1
-#define RN_NATIVE_vkGetPhysicalDeviceSurfaceCapabilities2KHR 1
 #define RN_NATIVE_vkGetPhysicalDeviceSurfaceFormatsKHR 1
 #define RN_NATIVE_vkGetPhysicalDeviceSurfacePresentModesKHR 1
 #define RN_NATIVE_vkCreateDevice 1
@@ -76,28 +69,9 @@
 #define RN_NATIVE_vkCmdWriteTimestamp 1
 #define RN_NATIVE_vkGetQueryPoolResults 1
 #define RN_NATIVE_vkCmdCopyQueryPoolResults 1
-// rn_rt.m: ray tracing (RT_RN_RT=1)
-#define RN_NATIVE_vkGetBufferDeviceAddressKHR 1
-#define RN_NATIVE_vkGetBufferDeviceAddress 1
-#define RN_NATIVE_vkCreateDeferredOperationKHR 1
-#define RN_NATIVE_vkDestroyDeferredOperationKHR 1
-#define RN_NATIVE_vkGetDeferredOperationMaxConcurrencyKHR 1
-#define RN_NATIVE_vkGetDeferredOperationResultKHR 1
-#define RN_NATIVE_vkDeferredOperationJoinKHR 1
-#define RN_NATIVE_vkCreateRayTracingPipelinesKHR 1
-#define RN_NATIVE_vkGetRayTracingShaderGroupHandlesKHR 1
-#define RN_NATIVE_vkGetRayTracingCaptureReplayShaderGroupHandlesKHR 1
-#define RN_NATIVE_vkGetAccelerationStructureBuildSizesKHR 1
-#define RN_NATIVE_vkCreateAccelerationStructureKHR 1
-#define RN_NATIVE_vkDestroyAccelerationStructureKHR 1
-#define RN_NATIVE_vkGetAccelerationStructureDeviceAddressKHR 1
-#define RN_NATIVE_vkGetDeviceAccelerationStructureCompatibilityKHR 1
-#define RN_NATIVE_vkCmdBuildAccelerationStructuresKHR 1
-#define RN_NATIVE_vkCmdWriteAccelerationStructuresPropertiesKHR 1
-#define RN_NATIVE_vkCmdCopyAccelerationStructureKHR 1
+// rn_vk.m: pipeline and descriptor set binding
 #define RN_NATIVE_vkCmdBindPipeline 1
 #define RN_NATIVE_vkCmdBindDescriptorSets 1
-#define RN_NATIVE_vkCmdTraceRaysKHR 1
 // rn_vk.m: DOOM 2016's Vulkan 1.0 recording, at the API level (vkGetPhysicalDeviceFeatures: rn_device.m)
 #define RN_NATIVE_vkGetPhysicalDeviceFeatures 1
 #define RN_NATIVE_vkCreateShaderModule 1

@@ -82,12 +82,6 @@ static const VkFormat vertex_only[] = {   // no MTLPixelFormat; vertex attribute
 static const Fmt *find(VkFormat f) { for (size_t i = 0; i < N(fmts); i++) if (fmts[i].vk == f) return &fmts[i]; return NULL; }
 
 uint32_t rn_mtl_format(VkFormat f) { const Fmt *e = find(f); return e ? (uint32_t)e->mtl : 0; }
-uint32_t rn_format_block(VkFormat f, uint32_t *bw, uint32_t *bh) {
-    const Fmt *e = find(f);
-    if (bw) *bw = e ? e->bw : 1;
-    if (bh) *bh = e ? e->bh : 1;
-    return e ? e->bytes : 0;
-}
 VkFormatFeatureFlags rn_format_features(VkFormat f, int optimal) {
     const Fmt *e = find(f);
     if (!e) return 0;

@@ -33,9 +33,9 @@ endif
 # the game's DLLs that contain code, translated as modules (rules below)
 EXTRA_LIBS_FORCE = $(BUILD)/libsuperscriptx64.a $(BUILD)/libbink2w64.a
 
-# SPIKE: RENDERER=metal builds build-metal/boot on DOOM Eternal's native Metal renderer (src/render, from
-# DOOM-Eternal-Recomp): no Vulkan loader or driver; every Vulkan command it has no Metal code for is a trap that logs
-# its engine call site once. The translated code (gen/) is shared: no instruction patches yet.
+# RENDERER=metal builds build-metal/boot on the native Metal renderer (src/render): the game's Vulkan calls run on
+# Metal 3 / Metal 4, with no Vulkan loader or driver (any Vulkan command without a native logs once, rn_trap.c).
+# RENDERER=vulkan (the default) runs them on KosmicKrisp. The translated code (gen/) is the same for both.
 RENDERER ?= vulkan
 ifeq ($(RENDERER),metal)
 BUILD     = build-metal
@@ -45,9 +45,8 @@ endif
 include $(FW)/recomp.mk
 ifeq ($(RENDERER),metal)
 FW_RT_C := $(filter-out vulkan.c,$(FW_RT_C))
-LDFLAGS += -framework CoreImage -framework ImageIO -framework MetalFX
-# (rn_metalfx.m: DOOM Eternal's DLSS replacement; DOOM 2016 has no DLSS)
-RENDER_SRC = $(filter-out src/render/rn_metalfx.m,$(wildcard src/render/*.m)) $(wildcard src/render/*.c)
+LDFLAGS += -framework CoreImage -framework ImageIO
+RENDER_SRC = $(wildcard src/render/*.m) $(wildcard src/render/*.c)
 RENDER_OBJ = $(patsubst %,$(BUILD)/render/%.o,$(notdir $(RENDER_SRC)))
 RENDER_HDR = $(wildcard src/render/*.h) $(FW_HDR)
 RENDER_CFLAGS = $(CFLAGS) -O2 -Isrc/render -Wall -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable \

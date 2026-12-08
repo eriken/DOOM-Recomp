@@ -78,9 +78,7 @@ void I_vulkan_1_dll_vkGetImageMemoryRequirements(CPU *c) {
 void I_vulkan_1_dll_vkBindImageMemory(CPU *c) {
     RnImage *im = PTR(A1); RnMemory *m = PTR(A2); VkDeviceSize off = A3;
     if (!m || !m->heap) { RN_LOG("vkBindImageMemory: memory type %u is not a heap\n", m ? m->type : 99); RET(VK_ERROR_OUT_OF_DEVICE_MEMORY); return; }
-    uint64_t t0_rn_cost_tex = rn_now();
     id<MTLTexture> t = [RN_OBJ(id<MTLHeap>, m->heap) newTextureWithDescriptor:RN_OBJ(MTLTextureDescriptor *, im->desc) offset:off];
-    rn_cost(RN_COST_TEX, t0_rn_cost_tex);
     if (!t) { RN_LOG("vkBindImageMemory: placing a %ux%u image at %llu failed\n", im->ci.extent.width, im->ci.extent.height, (unsigned long long)off); RET(VK_ERROR_OUT_OF_DEVICE_MEMORY); return; }
     if (im->tex) rn_defer_release(im->tex);
     { extern _Atomic int64_t rn_mem_placed_img, rn_mem_own_tex; if (!im->tex || !im->mem) rn_mem_placed_img += im->size;
@@ -174,7 +172,7 @@ void I_vulkan_1_dll_vkCreateSampler(CPU *c) {
     case VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK: case VK_BORDER_COLOR_INT_OPAQUE_BLACK: d.borderColor = MTLSamplerBorderColorOpaqueBlack; break;
     default: d.borderColor = MTLSamplerBorderColorTransparentBlack; break;
     }
-    d.supportArgumentBuffers = YES;   // id Tech 7's descriptor sets become argument buffers
+    d.supportArgumentBuffers = YES;   // descriptor sets become argument buffers
     if (@available(macOS 26.0, *)) { if (rn_lod_bias()) d.lodBias = ci->mipLodBias; }   // the engine biases its material samplers (-1: a mip sharper, for its TAA)
     RnSampler *s = calloc(1, sizeof *s);
     s->mtl = RN_RETAIN([RN_OBJ(id<MTLDevice>, rn_gpu.mtl) newSamplerStateWithDescriptor:d]);

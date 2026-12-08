@@ -1,6 +1,5 @@
-// Descriptor set layouts, pools and sets (F_141c82210, F_141c25159 and the other descriptor sites). Sets keep what the
-// engine writes into them; the draw milestone encodes a set into an argument buffer (laid out as SPIRV-Cross lays out
-// that set for the shaders) when a draw first uses its current version.
+// Descriptor set layouts, pools and sets. Sets keep what the engine writes into them; a draw encodes each set into
+// an argument buffer in the ring (rn_vk.m), laid out as SPIRV-Cross lays out that set for the shaders.
 #import <Metal/Metal.h>
 #include <stdlib.h>
 #include "rn.h"
@@ -53,7 +52,7 @@ uint32_t rn_slot_of(const RnSetLayout *l, uint32_t binding, uint32_t element, ui
 // ---------------- pools and sets ----------------
 typedef struct RnPool { RnSet **sets; uint32_t n, cap; } RnPool;
 // Set versions come from one counter, never reused: caches of encoded sets are keyed by (set address, version), and
-// a set freed and allocated again at the same address (the engine recreates its sets when ray tracing is switched)
+// a set freed and allocated again at the same address
 // must not match the old one's entry (it did with per-set counts from 0: stale bindless tables, wrong UI textures).
 static uint64_t set_versions;
 static inline uint64_t next_version(void) { return __atomic_add_fetch(&set_versions, 1, __ATOMIC_RELAXED); }
@@ -111,17 +110,9 @@ static void write_one(RnSet *s, uint32_t slot, VkDescriptorType t, const VkWrite
         d->obj = (void *)(uintptr_t)w->pImageInfo[k].imageView; break;
     case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER: case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
         d->obj = (void *)(uintptr_t)w->pTexelBufferView[k]; break;
-    case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR: {   // rn_rt.m: the RnAccel, from the write's pNext
-        const VkBaseInStructure *n = w->pNext;
-        while (n && n->sType != VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR) n = n->pNext;
-        const VkWriteDescriptorSetAccelerationStructureKHR *a = (const void *)n;
-        d->obj = a && k < a->accelerationStructureCount ? (void *)(uintptr_t)a->pAccelerationStructures[k] : NULL;
-        break;
-    }
     default:   // uniform / storage buffers, dynamic or not
         d->obj = (void *)(uintptr_t)w->pBufferInfo[k].buffer;
         d->offset = w->pBufferInfo[k].offset; d->range = w->pBufferInfo[k].range;
-        if (d->obj) { RnBuffer *sb = d->obj; rn_sparse_check(sb->mtl, sb->offset + d->offset, d->range == VK_WHOLE_SIZE ? sb->size - d->offset : d->range, "a descriptor"); }
         break;
     }
 }

@@ -132,7 +132,7 @@ void I_vulkan_1_dll_vkGetQueryPoolResults(CPU *c) {
             for (int k = 0; k < 1000 && p->avail[q] == 2; k++) { struct timespec ts = {0, 100000}; nanosleep(&ts, NULL); }
             ok = p->avail[q] == 1;
         }
-        uint64_t v = ok && (p->type == VK_QUERY_TYPE_TIMESTAMP || p->type == VK_QUERY_TYPE_OCCLUSION || (uint32_t)p->type == 1000150000u || (uint32_t)p->type == 1000150001u) ? p->val[q] : 0;   // (acceleration structure sizes: rn_query_set)
+        uint64_t v = ok && (p->type == VK_QUERY_TYPE_TIMESTAMP || p->type == VK_QUERY_TYPE_OCCLUSION) ? p->val[q] : 0;
         if (ok || partial) { if (b64) wr64(at, v); else wr32(at, (uint32_t)v); }
         if (with_avail) { if (b64) wr64(at + 8, ok); else wr32(at + 4, ok); }
         if (!ok) { r = VK_NOT_READY; static _Atomic int bad; if (bad++ < 20) RN_LOG("query: NOT_READY pool %p type %d #%u avail %d flags 0x%x\n", (void *)p, (int)p->type, q, q < p->n ? p->avail[q] : -1, flags); }
@@ -157,7 +157,7 @@ void I_vulkan_1_dll_vkCmdCopyQueryPoolResults(CPU *c) {
         bool b64 = flags & VK_QUERY_RESULT_64_BIT, with_avail = flags & VK_QUERY_RESULT_WITH_AVAILABILITY_BIT;
         for (uint32_t i = 0; i < count && first + i < p->n; i++) {
             uint32_t q = first + i; bool ok = p->avail[q] == 1;
-            uint64_t v = ok && (p->type == VK_QUERY_TYPE_TIMESTAMP || p->type == VK_QUERY_TYPE_OCCLUSION || (uint32_t)p->type == 1000150000u || (uint32_t)p->type == 1000150001u) ? p->val[q] : 0;   // (acceleration structure sizes: rn_query_set)
+            uint64_t v = ok && (p->type == VK_QUERY_TYPE_TIMESTAMP || p->type == VK_QUERY_TYPE_OCCLUSION) ? p->val[q] : 0;
             uint8_t *at = base + stride * i;
             if (ok || (flags & VK_QUERY_RESULT_PARTIAL_BIT)) { if (b64) memcpy(at, &v, 8); else { uint32_t v32 = (uint32_t)v; memcpy(at, &v32, 4); } }
             if (with_avail) { if (b64) { uint64_t a = ok; memcpy(at + 8, &a, 8); } else { uint32_t a = ok; memcpy(at + 4, &a, 4); } }
@@ -165,11 +165,4 @@ void I_vulkan_1_dll_vkCmdCopyQueryPoolResults(CPU *c) {
     };
     if (cmd && cmd->mtl) rn_cb_done(cmd->mtl, ^(double s0, double e0, NSError *err) { copy(); });
     else copy();
-}
-
-// rn_rt.m: a value known on the CPU at record time (acceleration structure sizes), available at once
-void rn_query_set(void *pool, uint32_t i, uint64_t v) {
-    RnQueryPool *p = pool;
-    if (!p || i >= p->n) return;
-    p->val[i] = v; p->avail[i] = 1;
 }

@@ -1,11 +1,8 @@
-// id Tech 7's pipelines on Metal.
-//
-// The engine creates a pipeline when its pipeline cache misses, synchronously inside a draw (141c36450 ->
-// 141c2f6f0), from the program's shader objects (rn_shader.m) and its state key. The create site (patched) builds a
-// Metal render pipeline from the description the engine assembled there; the render target formats come from the
-// render pass cache entry, which records the context's formats when the engine creates it (patched site in
-// 141c36990). Shaders come from build/shaders/doom.metallib (tools/shaders.py) with its manifest: which argument
-// buffer and push constant indices each one uses and where each (set, binding) sits in its argument buffers.
+// Pipelines on Metal: vkCreateGraphicsPipelines / vkCreateComputePipelines (rn_vk.m) build Metal pipeline states from
+// the engine's create infos (rn_pipeline_graphics / rn_pipeline_compute). The shaders come from the shader library
+// (Metal source from tools/shaders.py, compiled at launch) with its manifest: which argument buffer and push constant
+// indices each one uses and where each (set, binding) sits in its argument buffers. A shader the library lacks is
+// converted when the engine creates it (rn_shader_late).
 #import <Metal/Metal.h>
 #include <stdatomic.h>
 #include <mach-o/dyld.h>
@@ -26,7 +23,6 @@ static NSMutableDictionary<NSString *, NSArray *> *src_fn;
 static pthread_mutex_t src_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t src_cv = PTHREAD_COND_INITIALIZER;
 static int src_pending, src_failed;
-static int rt_modules;
 static RnShaderInfo *infos;   // sorted by hash
 static uint32_t ninfo;
 
@@ -57,7 +53,6 @@ static void manifest_line(RnShaderInfo *s, char k, const char *rest) {
         }
         break;
     case 'W': sscanf(rest, "%d %d %d", &a, &b, &c2); s->wg[0] = a; s->wg[1] = b; s->wg[2] = c2; break;
-    case 'R': if (sscanf(rest, "%d", &a) == 1) { s->rt_index = a + 1; if (a + 1 > rt_modules) rt_modules = a + 1; } break;
     }
 }
 static void load(void) {
@@ -108,7 +103,7 @@ static void load(void) {
             for (NSUInteger i = 0; i < srcs.count; i++) {
                 NSString *f = names[i];
                 MTLCompileOptions *o = [MTLCompileOptions new];
-                o.languageVersion = [f hasPrefix:@"rt"] ? MTLLanguageVersion3_1 : MTLLanguageVersion3_0;   // (as tools/shaders.py compiles them)
+                o.languageVersion = MTLLanguageVersion3_0;   // (as tools/shaders.py compiles them)
                 [gpu newLibraryWithSource:srcs[i] options:o completionHandler:^(id<MTLLibrary> l, NSError *e) {
                     pthread_mutex_lock(&src_mu);
                     if (l) for (NSString *q in l.functionNames) {
@@ -128,18 +123,13 @@ static void load(void) {
         while (fgets(line, sizeof line, f)) {
             char k; unsigned long long h; char rest[200] = "";
             if (sscanf(line, "%c %llx %199[^\n]", &k, &h, rest) < 2) continue;
-            RnShaderInfo *s = NULL;
-            if (k == 'R')   // the ray tracing lines come last: they belong to the shader's existing entry
-                for (uint32_t i = 0; i < ninfo && !s; i++) if (infos[i].hash == h) s = &infos[i];
-            if (!s) s = info_add(h, &cap);
-            manifest_line(s, k, rest);
+            manifest_line(info_add(h, &cap), k, rest);
         }
         fclose(f);
         qsort(infos, ninfo, sizeof *infos, by_hash);
         RN_LOG("shaders: %u from %s\n", ninfo, dir);
     });
 }
-int rn_rt_modules(void) { load(); return rt_modules; }
 // (the source build: waits for the files still compiling)
 static id<MTLFunction> src_function(const char *name) {
     pthread_mutex_lock(&src_mu);
@@ -148,28 +138,11 @@ static id<MTLFunction> src_function(const char *name) {
     pthread_mutex_unlock(&src_mu);
     return e ? [(id<MTLLibrary>)e[0] newFunctionWithName:e[1]] : nil;
 }
-// RT_RN_COMPILE_SHADERS (src/game.c, before the game starts): the source build's shaders compiled once, so that the
-// first launch does not wait for them. 0: done, or nothing to do.
-int rn_compile_shaders(void) {
-    load();
-    if (!src_fn) return 0;
-    pthread_mutex_lock(&src_mu);
-    while (src_pending) pthread_cond_wait(&src_cv, &src_mu);
-    int failed = src_failed, n = (int)src_fn.count;
-    pthread_mutex_unlock(&src_mu);
-    RN_LOG("shaders: %d functions ready\n", n);
-    return failed || !n;
-}
-void *rn_library_function(const char *name) {
-    load();
-    id<MTLFunction> f = src_fn ? src_function(name) : library ? [library newFunctionWithName:@(name)] : nil;
-    return f ? (__bridge_retained void *)f : NULL;
-}
 // ---------------- shaders the library does not have ----------------
 // The install collects the engine's shaders by starting it once (the capture run), and the engine creates a few only
 // later (the tone map table's compute shader, on entering a level). One of those is converted when the engine creates
-// it: tools/shaders.py --one (the app carries the tools and SPIRV-Cross: Resources/shadertools; a build in the
-// repository uses tools/), kept in ~/Library/Application Support/doom-recomp-metal/shaders-late, compiled by macOS.
+// it: tools/shaders.py --one (from Resources/shadertools in the app, else the repository's tools/ next to the
+// build), kept in ~/Library/Application Support/doom-recomp-metal/shaders-late, compiled by macOS.
 // A moment's wait the first time, nothing after.
 typedef struct Late { struct Late *next; RnShaderInfo info; void *fn; } Late;
 static Late *late;
@@ -265,16 +238,6 @@ void *rn_shader_function(uint64_t hash) {
     if (src_fn) { id<MTLFunction> f = src_function(name); return f ? (__bridge_retained void *)f : NULL; }
     if (!library) return NULL;
     return (__bridge_retained void *)[library newFunctionWithName:@(name)];
-}
-
-// ---------------- render pass cache entries: the target formats ----------------
-// patched site in 141c36990 (rdi = the context): ctx+0x38c colors, +0x390[] formats, +0x384 depth format
-uint64_t rn_pass_token(uint64_t ctx) {
-    RnPassInfo *p = calloc(1, sizeof *p);
-    p->ncolor = MIN(rd32(ctx + 0x38c), 8u);
-    for (uint32_t i = 0; i < p->ncolor; i++) p->color[i] = rn_mtl_format((VkFormat)rd32(ctx + 0x390 + 4ull * i));
-    p->depth = rn_mtl_format((VkFormat)rd32(ctx + 0x384));
-    return RN_TOKEN(p);
 }
 
 // ---------------- pipelines ----------------
@@ -492,9 +455,7 @@ RnPipeline *rn_pipeline_graphics(const VkGraphicsPipelineCreateInfo *ci) {
         }
     }
     NSError *err = nil;
-    uint64_t t0_rn_cost_pipe = rn_now();
     id<MTLRenderPipelineState> ps = [dev newRenderPipelineStateWithDescriptor:d error:&err];
-    rn_cost(RN_COST_PIPE, t0_rn_cost_pipe);
     if (!ps) {
         static int said; if (said++ < 20) RN_LOG("pipeline %s: %s\n", p->name, err.localizedDescription.UTF8String);
         free(p); return NULL;
@@ -543,37 +504,7 @@ void *rn_pipeline_dss(RnPipeline *p, uint32_t mask) {
     }
 }
 
-// patched vkCreateGraphicsPipelines site in 141c2f6f0: count create infos -> pipelines
-void rn_pipeline_create(uint32_t count, uint64_t infos, uint64_t out) {
-    @autoreleasepool {
-        for (uint32_t i = 0; i < count; i++) {
-            RnPipeline *p = rn_pipeline_graphics((const VkGraphicsPipelineCreateInfo *)PTR(infos) + i);
-            wr64(out + 8ull * i, RN_TOKEN(p));
-        }
-    }
-    static _Atomic uint64_t n;
-    if (rn_trace && ++n % 100 == 0) RN_LOG("pipelines: %llu created\n", n);
-}
-
-// the background pipeline compiler's render pass (patched site in 141c2bf80): the formats from the description the
-// engine built for it (attachments + its one subpass)
-uint64_t rn_pass_token_desc(uint64_t desc) {
-    const VkRenderPassCreateInfo *ci = PTR(desc);
-    RnPassInfo *p = calloc(1, sizeof *p);
-    if (ci->subpassCount) {
-        const VkSubpassDescription *sp = &ci->pSubpasses[0];
-        p->ncolor = MIN(sp->colorAttachmentCount, 8u);
-        for (uint32_t i = 0; i < p->ncolor; i++) {
-            uint32_t a = sp->pColorAttachments[i].attachment;
-            p->color[i] = a < ci->attachmentCount ? rn_mtl_format(ci->pAttachments[a].format) : 0;
-        }
-        if (sp->pDepthStencilAttachment && sp->pDepthStencilAttachment->attachment < ci->attachmentCount)
-            p->depth = rn_mtl_format(ci->pAttachments[sp->pDepthStencilAttachment->attachment].format);
-    }
-    return RN_TOKEN(p);
-}
-
-// patched vkCreateComputePipelines site in 141c2f610 (the program's compute stage, prog+0x2b50): description -> out
+// vkCreateComputePipelines: one compute pipeline from its create info
 RnPipeline *rn_pipeline_compute(const VkComputePipelineCreateInfo *ci) {
     RnShader *s = (RnShader *)(uintptr_t)ci->stage.module;
     RnPipeline *p = NULL;
@@ -584,9 +515,7 @@ RnPipeline *rn_pipeline_compute(const VkComputePipelineCreateInfo *ci) {
             static int said; if (s && said++ < 20) RN_LOG("compute %016llx (%s) not in the library\n", (unsigned long long)s->hash, s->name);
         } else {
             NSError *err = nil;
-            uint64_t t0_c = rn_now();
             id<MTLComputePipelineState> ps = [RN_OBJ(id<MTLDevice>, rn_gpu.mtl) newComputePipelineStateWithFunction:fn error:&err];
-            rn_cost(RN_COST_CPIPE, t0_c);
             if (!ps) { static int said; if (said++ < 20) RN_LOG("compute %s: %s\n", s->name, err.localizedDescription.UTF8String); }
             else {
                 p = calloc(1, sizeof *p);
@@ -597,4 +526,3 @@ RnPipeline *rn_pipeline_compute(const VkComputePipelineCreateInfo *ci) {
     }
     return p;
 }
-void rn_compute_create(uint64_t info, uint64_t out) { wr64(out, RN_TOKEN(rn_pipeline_compute(PTR(info)))); }

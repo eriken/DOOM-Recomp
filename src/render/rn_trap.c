@@ -1,11 +1,10 @@
 // The engine's Vulkan entry points, as traps. Every command name the exe contains (rn_vk_names.h) that has no native
-// (rn_natives.h) gets a strong I_vulkan_1_dll_<name> here: the translator binds the 59 imports to these (its own
+// (rn_natives.h) gets a strong I_vulkan_1_dll_<name> here: the translator binds the imports to these (its own
 // "unimplemented import" stubs are weak), and vkGetDeviceProcAddr / vkGetInstanceProcAddr hand them out for the other
 // commands. So every Vulkan call the engine makes reaches either a native or a trap.
 //
-// One run of the game therefore lists the call sites still to rewrite, in the order the engine reaches them, as RE1-
-// Remake-Recomp's trapping D3D9 tokens do. Each trap returns 0, which is VK_SUCCESS for the commands with a result, so
-// the engine keeps going as far as it can without the work done.
+// A run of the game therefore lists any command still without a native, in the order the engine reaches it. Each trap
+// returns 0, which is VK_SUCCESS for the commands with a result, so the engine keeps going as far as it can.
 #include <string.h>
 #include <pthread.h>
 #include "rn.h"
@@ -53,9 +52,9 @@ void rn_trap(CPU *c, const char *command) {
     if (strict < 0) strict = getenv("RT_RN_STRICT") != NULL;
     uint64_t ret = rd64(c->rsp);   // the engine's return address (import thunks are jmps, so this is the call site's)
     if (!seen_find(command, ret)) {
-        rt_log("[rn] not rewritten: %s, called from %llx (in F_%llx)\n", command,
+        rt_log("[rn] no native: %s, called from %llx (in F_%llx)\n", command,
                (unsigned long long)ret, (unsigned long long)c->fn);
-        if (strict) { rt_backtrace(c); rt_log("[rn] RT_RN_STRICT: stopping at the first call that is not rewritten\n"); abort(); }
+        if (strict) { rt_backtrace(c); rt_log("[rn] RT_RN_STRICT: stopping at the first call with no native\n"); abort(); }
     }
     c->rax = 0;
 }

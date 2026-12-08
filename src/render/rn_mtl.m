@@ -87,7 +87,6 @@ void *rn_cb_new(void) {
     [w->cb beginCommandBufferWithAllocator:w->alloc];
     return RN_RETAIN(w);
 }
-void *rn_cb_mtl4(void *cb) { return rn_m4 && cb ? (__bridge void *)((__bridge RnCB4 *)cb)->cb : NULL; }
 void rn_cb_done(void *cb, void (^h)(double, double, NSError *)) {
     if (!cb) return;
     if (!rn_m4) {
@@ -105,10 +104,8 @@ static void recycle(RnCB4 *w) {
     pool_give(&free_cb, w->cb);
     w->alloc = nil; w->cb = nil;
 }
-void (*rn_cb_hook)(void *cb, bool committed);   // rn_rt.m: a command buffer is committed (in queue order) or dropped
 void rn_cb_commit(void *cb) {
     if (!cb) return;
-    if (rn_cb_hook) rn_cb_hook(cb, true);
     rn_resident_commit();   // what it uses that was made while it recorded
     if (!rn_m4) { [RN_OBJ(id<MTLCommandBuffer>, cb) commit]; CFRelease(cb); return; }
     RnCB4 *w = (__bridge_transfer RnCB4 *)cb;
@@ -124,7 +121,6 @@ void rn_cb_commit(void *cb) {
 }
 void rn_cb_drop(void *cb) {
     if (!cb) return;
-    if (rn_cb_hook) rn_cb_hook(cb, false);
     if (!rn_m4) { CFRelease(cb); return; }
     RnCB4 *w = (__bridge_transfer RnCB4 *)cb;
     [w->cb endCommandBuffer];
@@ -165,8 +161,7 @@ void *rn_cb_encoder(void *cb, int kind, MTLRenderPassDescriptor *rp, void **at) 
         switch (kind) {
         case RN_ENC_RENDER: return RN_RETAIN([b renderCommandEncoderWithDescriptor:rp]);
         case RN_ENC_COMPUTE: return RN_RETAIN([b computeCommandEncoder]);
-        case RN_ENC_BLIT: return RN_RETAIN([b blitCommandEncoder]);
-        default: return RN_RETAIN([b accelerationStructureCommandEncoder]);
+        default: return RN_RETAIN([b blitCommandEncoder]);
         }
     }
     id<MTL4CommandBuffer> b = ((__bridge RnCB4 *)cb)->cb;
@@ -200,26 +195,8 @@ void rn_bind_buffer(void *enc, void **at, int stage, __unsafe_unretained id<MTLB
 void rn_bind_address(void *enc, void **at, int stage, uint64_t address, uint32_t index) {
     [TABLE(at, stage) setAddress:address atIndex:index];
 }
-uint64_t rn_ring_gpu(uint32_t size, uint8_t **cpu);   // rn_draw.m
-void rn_bind_bytes(void *enc, void **at, int stage, const void *bytes, uint32_t length, uint32_t index) {
-    if (rn_m4) {
-        uint8_t *cpu; uint64_t a = rn_ring_gpu(length, &cpu);
-        memcpy(cpu, bytes, length);
-        [TABLE(at, stage) setAddress:a atIndex:index];
-        return;
-    }
-    if (stage == RN_VERT) [RN_OBJ(id<MTLRenderCommandEncoder>, enc) setVertexBytes:bytes length:length atIndex:index];
-    else if (stage == RN_FRAG) [RN_OBJ(id<MTLRenderCommandEncoder>, enc) setFragmentBytes:bytes length:length atIndex:index];
-    else [RN_OBJ(id<MTLComputeCommandEncoder>, enc) setBytes:bytes length:length atIndex:index];
-}
-void rn_bind_texture(void *enc, void **at, int stage, __unsafe_unretained id<MTLTexture> t, uint32_t index) {
-    if (rn_m4) { [TABLE(at, stage) setTexture:t.gpuResourceID atIndex:index]; return; }
-    if (stage == RN_VERT) [RN_OBJ(id<MTLRenderCommandEncoder>, enc) setVertexTexture:t atIndex:index];
-    else if (stage == RN_FRAG) [RN_OBJ(id<MTLRenderCommandEncoder>, enc) setFragmentTexture:t atIndex:index];
-    else [RN_OBJ(id<MTLComputeCommandEncoder>, enc) setTexture:t atIndex:index];
-}
 
-#define M4_WORK (MTLStageDispatch | MTLStageBlit | MTLStageAccelerationStructure)
+#define M4_WORK (MTLStageDispatch | MTLStageBlit)
 void rn_enc_barrier(void *enc, int kind) {
     if (!enc) return;
     if (rn_m4) {
@@ -231,8 +208,7 @@ void rn_enc_barrier(void *enc, int kind) {
 }
 
 // Metal 4: everything committed to the queue before this (compute or blit) encoder has finished, and is visible,
-// before the encoder's work starts. Acceleration structure builds and ray traces read what earlier passes wrote
-// (skinned vertices, instance buffers, the structures themselves) by GPU address: nothing else orders them.
+// before the encoder's work starts: the order fence only orders encoders within one command buffer.
 void rn_enc_after_queue(void *enc) {
     if (!enc || !rn_m4 || getenv("RT_RN_NO_QUEUE_BARRIER")) return;
     [RN_OBJ(id<MTL4ComputeCommandEncoder>, enc) barrierAfterQueueStages:M4_WORK | MTLStageVertex | MTLStageFragment
@@ -267,7 +243,7 @@ void rn_defer_retire(void *obj) { defer(obj, true); }
 
 // ---------------- waiting for the GPU ----------------
 // vkDeviceWaitIdle(device): everything submitted has run. The engine calls it before it frees and reallocates its
-// resources (settings changes such as turning ray tracing on); Metal 4 command buffers don't keep what they use alive,
+// resources (settings changes); Metal 4 command buffers don't keep what they use alive,
 // so returning early let the GPU read freed memory (and hang).
 void rn_wait_idle(void) {
     static id<MTLSharedEvent> ev; static uint64_t v;

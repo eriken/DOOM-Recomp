@@ -1,11 +1,8 @@
-// Device bring-up (the engine's renderSystem init, F_141cc350e / F_141cc38fa / F_141cc80e0 / F_141d099ae): the engine
-// asks what the GPU can do, then creates its instance, device, queues and window surface. Here the answers come from
-// the Metal device and what this renderer implements, and the objects the engine gets back are tokens for the
-// renderer's own state (rn_gpu: the MTLDevice and its command queues; RnSurface: the window's CAMetalLayer).
-//
-// The engine's own requirements (its fatal errors): Vulkan 1.1; the extensions it lists at 0x142eae6d8 that are not
-// vendor or ray-tracing ones; 16- and 8-bit storage buffer access; its subgroup operations and stages;
-// minStorageBufferOffsetAlignment <= 16.
+// Device bring-up: the engine asks what the GPU can do, then creates its instance, device, queues and window surface.
+// The answers come from the Metal device and what this renderer implements, and the objects the engine gets back are
+// tokens for the renderer's own state (rn_gpu: the MTLDevice and its command queues; RnSurface: the window's
+// CAMetalLayer). DOOM 2016 is a Vulkan 1.0 application: of the extensions it knows it uses surface, win32_surface and
+// swapchain; the AMD shader extensions, NV_dedicated_allocation and EXT_debug_marker are not offered.
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
 #include "rn_mtl.h"
@@ -22,32 +19,21 @@ static void gpu_init(void) {
     snprintf(rn_gpu.name, sizeof rn_gpu.name, "%s", d.name.UTF8String);
     rn_gpu.working_set = d.recommendedMaxWorkingSetSize;
     rn_m4 = [d supportsFamily:MTLGPUFamilyMetal4] && !getenv("RT_RN_METAL3");   // decided here: the device's names show it
-    RN_LOG("Metal device %s, working set %.1f GiB, BC %d; ray tracing %s, sampler LOD bias %s\n", rn_gpu.name, rn_gpu.working_set / 1073741824.0,
-           d.supportsBCTextureCompression, rn_rt_enabled() ? "offered" : "not offered (needs an M3 or later)", rn_lod_bias() ? "on" : "off (needs an M5 or later and macOS 26)");
+    RN_LOG("Metal device %s (Metal %d), working set %.1f GiB, BC %d, sampler LOD bias %s\n", rn_gpu.name, rn_m4 ? 4 : 3,
+           rn_gpu.working_set / 1073741824.0, d.supportsBCTextureCompression, rn_lod_bias() ? "on" : "off (needs an M5 or later and macOS 26)");
 }
 void rn_gpu_init(void) { pthread_once(&gpu_once, gpu_init); }
 #define N(a) (sizeof(a) / sizeof *(a))
 
 // ---------------- proc addresses ----------------
-// The engine's loaders (F_141cc64c0 for device commands) store the result in their function-pointer globals and give
+// The engine's loaders store the result in their function-pointer globals and give
 // up on a null one: each command's entry is its native, or its trap (rn_trap.c).
 void I_vulkan_1_dll_vkGetDeviceProcAddr(CPU *c) { RET(A1 ? rn_entry(PTR(A1)) : 0); }
 void I_vulkan_1_dll_vkGetInstanceProcAddr(CPU *c) { RET(A1 ? rn_entry(PTR(A1)) : 0); }
 
 // ---------------- extensions ----------------
-static const char *const inst_exts[] = {
-    "VK_KHR_surface", "VK_KHR_win32_surface", "VK_KHR_get_surface_capabilities2", "VK_KHR_get_physical_device_properties2",
-    "VK_EXT_swapchain_colorspace",   // HDR10 (rn_frame.m): the engine wants it before it offers HDR
-};
-// The engine's list minus what the renderer does not provide: AMD shader extensions and NVX (vendor paths),
-// ray tracing / acceleration structures / deferred host operations / buffer device address (a later milestone on Metal
-// ray tracing), sampler min/max filtering (no Metal equivalent), mesh shaders, full-screen exclusive, HDR metadata.
-static const char *const dev_exts[] = {
-    "VK_KHR_swapchain", "VK_KHR_8bit_storage", "VK_KHR_16bit_storage", "VK_KHR_shader_float16_int8",
-    "VK_EXT_descriptor_indexing", "VK_EXT_shader_subgroup_ballot", "VK_KHR_spirv_1_4", "VK_KHR_shader_float_controls",
-    "VK_KHR_push_descriptor", "VK_KHR_dedicated_allocation", "VK_KHR_driver_properties", "VK_EXT_memory_priority",
-    "VK_EXT_hdr_metadata",   // vkSetHdrMetadataEXT below: the layer's EDR metadata
-};
+static const char *const inst_exts[] = {"VK_KHR_surface", "VK_KHR_win32_surface"};
+static const char *const dev_exts[] = {"VK_KHR_swapchain"};
 // the standard two-call enumeration into the engine's VkExtensionProperties array
 static uint32_t enum_exts(const char *const *l, uint32_t n, uint64_t pcount, uint64_t out) {
     uint32_t *count = PTR(pcount);
@@ -61,12 +47,6 @@ static uint32_t enum_exts(const char *const *l, uint32_t n, uint64_t pcount, uin
 // vkEnumerateInstanceExtensionProperties(layerName, count, props)
 void I_vulkan_1_dll_vkEnumerateInstanceExtensionProperties(CPU *c) { RET(A0 ? VK_ERROR_LAYER_NOT_PRESENT : enum_exts(inst_exts, N(inst_exts), A1, A2)); }
 // vkEnumerateDeviceExtensionProperties(physicalDevice, layerName, count, props)
-// Ray tracing (RT_RN_RT=1 while it is being built, src/render/rn_rt.m): the engine's RT path wants these seven
-// (141cc30e8: all found) and the matching features before it sets its RT-supported flag (0x14667ec50).
-static const char *const rt_exts[] = {
-    "VK_KHR_acceleration_structure", "VK_KHR_ray_tracing_pipeline", "VK_KHR_deferred_host_operations",
-    "VK_KHR_buffer_device_address", "VK_KHR_pipeline_library", "VK_EXT_descriptor_indexing", "VK_KHR_spirv_1_4", "VK_KHR_shader_float_controls",
-};
 // The GPU is of Apple family n or later (7: M1, 8: M2, 9: M3 and M4, 10: M5). RT_RN_FAMILY=n makes it answer as a
 // family n GPU would, to try the older chips' paths on a newer one.
 bool rn_family(int n) {
@@ -82,22 +62,7 @@ bool rn_family(int n) {
     return fam >= n;
 }
 bool rn_lod_bias(void) { if (@available(macOS 26.0, *)) return rn_family(10); return false; }
-// Ray tracing is offered to the engine from the M3 on (Apple9), unless RT_RN_NO_RT: the build inputs are the engine's
-// row-major transforms and, on Metal 4, buffer addresses, which the M1 and M2 do not take (Metal Feature Set Tables).
-// Without it the engine's own "ray tracing supported" flag stays off and its menu does not offer it.
-bool rn_rt_enabled(void) { static int on = -1; if (on < 0) on = getenv("RT_RN_NO_RT") == NULL && rn_family(9); return on; }
-void I_vulkan_1_dll_vkEnumerateDeviceExtensionProperties(CPU *c) {
-    if (A1) { RET(VK_ERROR_LAYER_NOT_PRESENT); return; }
-    static const char *all[64]; static uint32_t n;
-    if (!n) {
-        for (uint32_t i = 0; i < N(dev_exts); i++) all[n++] = dev_exts[i];
-        if (rn_rt_enabled()) for (uint32_t i = 0; i < N(rt_exts); i++) {
-            bool dup = false; for (uint32_t k = 0; k < n; k++) dup |= !strcmp(all[k], rt_exts[i]);
-            if (!dup) all[n++] = rt_exts[i];
-        }
-    }
-    RET(enum_exts(all, n, A2, A3));
-}
+void I_vulkan_1_dll_vkEnumerateDeviceExtensionProperties(CPU *c) { RET(A1 ? VK_ERROR_LAYER_NOT_PRESENT : enum_exts(dev_exts, N(dev_exts), A2, A3)); }
 
 // ---------------- instance and physical device ----------------
 // vkCreateInstance(createInfo, alloc, *instance): the token is rn_gpu (one GPU, one instance)
@@ -142,7 +107,7 @@ static uint32_t agx_version(void) {
 static void fill_props(VkPhysicalDeviceProperties *p) {
     id<MTLDevice> d = RN_OBJ(id<MTLDevice>, rn_gpu.mtl);
     memset(p, 0, sizeof *p);
-    p->apiVersion = VK_API_VERSION_1_2;
+    p->apiVersion = VK_API_VERSION_1_0;
     p->driverVersion = agx_version();
     p->vendorID = 0x106B;   // Apple
     p->deviceID = 1;
@@ -159,11 +124,10 @@ static void fill_props(VkPhysicalDeviceProperties *p) {
     l->maxPushConstantsSize = 256;
     l->maxMemoryAllocationCount = l->maxSamplerAllocationCount = 1u << 20;
     l->bufferImageGranularity = 1;
-    l->sparseAddressSpaceSize = 1ull << 40;
     l->maxBoundDescriptorSets = 8;
     l->maxPerStageDescriptorSamplers = 1024;
     l->maxPerStageDescriptorUniformBuffers = l->maxPerStageDescriptorStorageBuffers = l->maxPerStageDescriptorStorageImages = 64;
-    l->maxPerStageDescriptorSampledImages = 1u << 20;   // argument buffers (tier 2): id Tech 7's bindless texture table
+    l->maxPerStageDescriptorSampledImages = 1u << 20;   // argument buffers (tier 2)
     l->maxPerStageDescriptorInputAttachments = 8;
     l->maxPerStageResources = 1u << 20;
     l->maxDescriptorSetSamplers = 1024;
@@ -212,82 +176,6 @@ static void fill_props(VkPhysicalDeviceProperties *p) {
 // vkGetPhysicalDeviceProperties(physicalDevice, props)
 void I_vulkan_1_dll_vkGetPhysicalDeviceProperties(CPU *c) { fill_props(PTR(A1)); }
 
-typedef struct { VkStructureType sType; void *pNext; } Chain;
-static void fill_props_chain(void *next) {
-    for (Chain *s = next; s; s = s->pNext) switch (s->sType) {
-    case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_PROPERTIES_KHR: {
-        VkPhysicalDeviceRayTracingPipelinePropertiesKHR *p = (void *)s;
-        p->shaderGroupHandleSize = 32; p->maxRayRecursionDepth = 1; p->maxShaderGroupStride = 4096;
-        p->shaderGroupBaseAlignment = 64; p->shaderGroupHandleCaptureReplaySize = 32; p->maxRayDispatchInvocationCount = 1u << 30;
-        p->shaderGroupHandleAlignment = 32; p->maxRayHitAttributeSize = 32;
-        break; }
-    case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR: {
-        VkPhysicalDeviceAccelerationStructurePropertiesKHR *p = (void *)s;
-        p->maxGeometryCount = 1u << 24; p->maxInstanceCount = 1u << 24; p->maxPrimitiveCount = 1u << 29;
-        p->maxPerStageDescriptorAccelerationStructures = p->maxPerStageDescriptorUpdateAfterBindAccelerationStructures = 16;
-        p->maxDescriptorSetAccelerationStructures = p->maxDescriptorSetUpdateAfterBindAccelerationStructures = 16;
-        p->minAccelerationStructureScratchOffsetAlignment = 256;
-        break; }
-    case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES: {
-        VkPhysicalDeviceDriverProperties *p = (void *)s;
-        p->driverID = VK_DRIVER_ID_MOLTENVK;   // nearest registered ID for "on Metal"; nothing vendor-specific follows from it
-        snprintf(p->driverName, sizeof p->driverName, "Apple");           // the performance overlay: the line under the API
-        snprintf(p->driverInfo, sizeof p->driverInfo, "%s", agx_name());  // and "Driver %s"
-        p->conformanceVersion = (VkConformanceVersion){1, 2, 0, 0};
-        break; }
-    case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES: {
-        VkPhysicalDeviceSubgroupProperties *p = (void *)s;
-        p->subgroupSize = 32;   // Apple GPUs: 32-wide SIMD groups (MSL simd_* functions)
-        p->supportedStages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
-        p->supportedOperations = VK_SUBGROUP_FEATURE_BASIC_BIT | VK_SUBGROUP_FEATURE_VOTE_BIT | VK_SUBGROUP_FEATURE_BALLOT_BIT |
-                                 VK_SUBGROUP_FEATURE_ARITHMETIC_BIT | VK_SUBGROUP_FEATURE_SHUFFLE_BIT |
-                                 VK_SUBGROUP_FEATURE_SHUFFLE_RELATIVE_BIT | VK_SUBGROUP_FEATURE_QUAD_BIT;
-        p->quadOperationsInAllStages = VK_FALSE;
-        break; }
-    case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_PROPERTIES: {
-        VkPhysicalDeviceDescriptorIndexingProperties *p = (void *)s;
-        uint32_t big = 1u << 20;
-        p->maxUpdateAfterBindDescriptorsInAllPools = big;
-        p->shaderSampledImageArrayNonUniformIndexingNative = p->shaderStorageBufferArrayNonUniformIndexingNative = VK_TRUE;
-        p->maxPerStageDescriptorUpdateAfterBindSamplers = 1024;
-        p->maxPerStageDescriptorUpdateAfterBindUniformBuffers = p->maxPerStageDescriptorUpdateAfterBindStorageBuffers = 64;
-        p->maxPerStageDescriptorUpdateAfterBindSampledImages = big;
-        p->maxPerStageDescriptorUpdateAfterBindStorageImages = 64;
-        p->maxPerStageDescriptorUpdateAfterBindInputAttachments = 8;
-        p->maxPerStageUpdateAfterBindResources = big;
-        p->maxDescriptorSetUpdateAfterBindSamplers = 1024;
-        p->maxDescriptorSetUpdateAfterBindUniformBuffers = p->maxDescriptorSetUpdateAfterBindStorageBuffers = 128;
-        p->maxDescriptorSetUpdateAfterBindUniformBuffersDynamic = p->maxDescriptorSetUpdateAfterBindStorageBuffersDynamic = 16;
-        p->maxDescriptorSetUpdateAfterBindSampledImages = big;
-        p->maxDescriptorSetUpdateAfterBindStorageImages = 128;
-        p->maxDescriptorSetUpdateAfterBindInputAttachments = 8;
-        break; }
-    case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PUSH_DESCRIPTOR_PROPERTIES_KHR:
-        ((VkPhysicalDevicePushDescriptorPropertiesKHR *)s)->maxPushDescriptors = 32; break;
-    case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FLOAT_CONTROLS_PROPERTIES: {
-        VkPhysicalDeviceFloatControlsProperties *p = (void *)s;
-        p->denormBehaviorIndependence = p->roundingModeIndependence = VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_ALL;
-        p->shaderSignedZeroInfNanPreserveFloat16 = p->shaderSignedZeroInfNanPreserveFloat32 = VK_TRUE;
-        p->shaderRoundingModeRTEFloat16 = p->shaderRoundingModeRTEFloat32 = VK_TRUE;
-        break; }
-    case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_3_PROPERTIES:
-        ((VkPhysicalDeviceMaintenance3Properties *)s)->maxPerSetDescriptors = 1u << 20;
-        ((VkPhysicalDeviceMaintenance3Properties *)s)->maxMemoryAllocationSize = rn_gpu.working_set;
-        break;
-    case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES:
-        memcpy(((VkPhysicalDeviceIDProperties *)s)->deviceUUID, "rn-apple-gpu-001", 16);
-        memcpy(((VkPhysicalDeviceIDProperties *)s)->driverUUID, "rn-metal-driver1", 16);
-        break;
-    default: RN_LOG("properties2: struct type %d left as the engine gave it\n", s->sType); break;
-    }
-}
-// vkGetPhysicalDeviceProperties2(physicalDevice, VkPhysicalDeviceProperties2*)
-void I_vulkan_1_dll_vkGetPhysicalDeviceProperties2(CPU *c) {
-    VkPhysicalDeviceProperties2 *p = PTR(A1);
-    fill_props(&p->properties);
-    fill_props_chain(p->pNext);
-}
-
 static void fill_features(VkPhysicalDeviceFeatures *f) {
     memset(f, 0, sizeof *f);
     f->fullDrawIndexUint32 = f->imageCubeArray = f->independentBlend = f->sampleRateShading = f->dualSrcBlend = VK_TRUE;
@@ -302,47 +190,6 @@ static void fill_features(VkPhysicalDeviceFeatures *f) {
     // not offered: geometry / tessellation shaders, depth bounds, logic ops, wide lines, float64, cull distances,
     // pipeline statistics, sparse residency (until the engine's sparse use is understood)
 }
-static void fill_features_chain(void *next) {
-    for (Chain *s = next; s; s = s->pNext) switch (s->sType) {
-    case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES: {
-        VkPhysicalDeviceDescriptorIndexingFeatures *f = (void *)s;
-        f->shaderSampledImageArrayNonUniformIndexing = f->shaderStorageBufferArrayNonUniformIndexing = VK_TRUE;
-        f->shaderUniformTexelBufferArrayDynamicIndexing = f->shaderStorageTexelBufferArrayDynamicIndexing = VK_TRUE;
-        f->descriptorBindingSampledImageUpdateAfterBind = f->descriptorBindingStorageBufferUpdateAfterBind = VK_TRUE;
-        f->descriptorBindingUpdateUnusedWhilePending = f->descriptorBindingPartiallyBound = VK_TRUE;
-        f->descriptorBindingVariableDescriptorCount = f->runtimeDescriptorArray = VK_TRUE;
-        break; }
-    case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES:
-        ((VkPhysicalDeviceShaderFloat16Int8Features *)s)->shaderFloat16 = VK_TRUE;
-        ((VkPhysicalDeviceShaderFloat16Int8Features *)s)->shaderInt8 = VK_TRUE;
-        break;
-    case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_16BIT_STORAGE_FEATURES: {
-        VkPhysicalDevice16BitStorageFeatures *f = (void *)s;
-        f->storageBuffer16BitAccess = f->uniformAndStorageBuffer16BitAccess = f->storagePushConstant16 = VK_TRUE;
-        break; }
-    case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_8BIT_STORAGE_FEATURES: {
-        VkPhysicalDevice8BitStorageFeatures *f = (void *)s;
-        f->storageBuffer8BitAccess = f->uniformAndStorageBuffer8BitAccess = f->storagePushConstant8 = VK_TRUE;
-        break; }
-    case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PRIORITY_FEATURES_EXT:
-        ((VkPhysicalDeviceMemoryPriorityFeaturesEXT *)s)->memoryPriority = VK_TRUE; break;
-    case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR:
-        ((VkPhysicalDeviceAccelerationStructureFeaturesKHR *)s)->accelerationStructure = rn_rt_enabled(); break;
-    case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR:
-        ((VkPhysicalDeviceRayTracingPipelineFeaturesKHR *)s)->rayTracingPipeline = rn_rt_enabled();
-        ((VkPhysicalDeviceRayTracingPipelineFeaturesKHR *)s)->rayTraversalPrimitiveCulling = rn_rt_enabled(); break;
-    case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES:
-        ((VkPhysicalDeviceBufferDeviceAddressFeatures *)s)->bufferDeviceAddress = rn_rt_enabled(); break;
-    default: RN_LOG("features2: struct type %d left as the engine gave it\n", s->sType); break;
-    }
-}
-// vkGetPhysicalDeviceFeatures2(physicalDevice, VkPhysicalDeviceFeatures2*)
-void I_vulkan_1_dll_vkGetPhysicalDeviceFeatures2(CPU *c) {
-    VkPhysicalDeviceFeatures2 *f = PTR(A1);
-    fill_features(&f->features);
-    fill_features_chain(f->pNext);
-}
-
 // vkGetPhysicalDeviceFeatures(physicalDevice, VkPhysicalDeviceFeatures*): DOOM 2016 asks the Vulkan 1.0 way
 void I_vulkan_1_dll_vkGetPhysicalDeviceFeatures(CPU *c) { fill_features(PTR(A1)); }
 
@@ -379,17 +226,6 @@ void I_vulkan_1_dll_vkGetPhysicalDeviceFormatProperties(CPU *c) {
     p->linearTilingFeatures = rn_format_features(f, 0);
     p->optimalTilingFeatures = rn_format_features(f, 1);
     p->bufferFeatures = rn_buffer_format_features(f);
-    if (rn_rt_enabled() && (f == 91 || f == 97 || f == 103 || f == 106 || f == 83))
-        p->bufferFeatures |= 0x20000000; // VK_FORMAT_FEATURE_ACCELERATION_STRUCTURE_VERTEX_BUFFER_BIT_KHR
-}
-void I_vulkan_1_dll_vkGetPhysicalDeviceFormatProperties2KHR(CPU *c) {
-    VkFormat f = (VkFormat)(uint32_t)A1;
-    VkFormatProperties *p = &((VkFormatProperties2 *)PTR(A2))->formatProperties;
-    p->linearTilingFeatures = rn_format_features(f, 0);
-    p->optimalTilingFeatures = rn_format_features(f, 1);
-    p->bufferFeatures = rn_buffer_format_features(f);
-    if (rn_rt_enabled() && (f == 91 || f == 97 || f == 103 || f == 106 || f == 83))
-        p->bufferFeatures |= 0x20000000; // VK_FORMAT_FEATURE_ACCELERATION_STRUCTURE_VERTEX_BUFFER_BIT_KHR
 }
 
 // ---------------- the window ----------------
@@ -434,18 +270,11 @@ static void surface_caps(const RnSurface *s, VkSurfaceCapabilitiesKHR *p) {
 }
 // vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physicalDevice, surface, *caps)
 void I_vulkan_1_dll_vkGetPhysicalDeviceSurfaceCapabilitiesKHR(CPU *c) { surface_caps(PTR(A1), PTR(A2)); RET(VK_SUCCESS); }
-// vkGetPhysicalDeviceSurfaceCapabilities2KHR(physicalDevice, VkPhysicalDeviceSurfaceInfo2KHR*, VkSurfaceCapabilities2KHR*)
-void I_vulkan_1_dll_vkGetPhysicalDeviceSurfaceCapabilities2KHR(CPU *c) {
-    const VkPhysicalDeviceSurfaceInfo2KHR *si = PTR(A1);
-    surface_caps((const RnSurface *)(uintptr_t)si->surface, &((VkSurfaceCapabilities2KHR *)PTR(A2))->surfaceCapabilities);
-    RET(VK_SUCCESS);
-}
 // vkGetPhysicalDeviceSurfaceFormatsKHR(physicalDevice, surface, count, formats)
 void I_vulkan_1_dll_vkGetPhysicalDeviceSurfaceFormatsKHR(CPU *c) {
     static const VkSurfaceFormatKHR fmts[] = {
         {VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR}, {VK_FORMAT_B8G8R8A8_SRGB, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR},
         {VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR},
-        {VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_COLOR_SPACE_HDR10_ST2084_EXT},
     };
     uint32_t *count = PTR(A2), n = N(fmts);
     if (!A3) { *count = n; RET(VK_SUCCESS); return; }
@@ -476,11 +305,6 @@ void I_vulkan_1_dll_vkCreateDevice(CPU *c) {
         rn_gpu.queues[i].mtl = RN_RETAIN(q); rn_gpu.queues[i].index = i;
     }
     rn_mtl_init();
-    {   // the performance overlay's API line, "Vulkan %s" (the version): "Metal 4" or "Metal 3" (%.0s prints nothing;
-        // the string has 16 bytes before the next)
-        char *f = GA(0x142e4cc18, 0x142e561a8) ? PTR(GA(0x142e4cc18, 0x142e561a8)) : NULL;
-        if (f && !memcmp(f, "Vulkan %s", 10)) memcpy(f, rn_m4 ? "Metal 4%.0s" : "Metal 3%.0s", 12);
-    }
     RN_LOG("vkCreateDevice: %u queues, %u extensions\n", nq, ci->enabledExtensionCount);
     for (uint32_t i = 0; i < ci->enabledExtensionCount; i++) RN_LOG("  device extension %s\n", ci->ppEnabledExtensionNames[i]);
     rn_gpu.device_created = true;
@@ -528,10 +352,3 @@ void rn_resident_commit(void) {
     pthread_mutex_unlock(&resident_mu);
 }
 
-// vkSetHdrMetadataEXT(device, count, swapchains, metadata): the mastering luminance, for the layer's EDR metadata
-// (applied at the next swap chain recreate, rn_frame.m)
-extern float rn_hdr_max_nits, rn_hdr_min_nits;
-void I_vulkan_1_dll_vkSetHdrMetadataEXT(CPU *c) {
-    const VkHdrMetadataEXT *m = PTR(A3);
-    if (A1 && m && m->maxLuminance > 0) { rn_hdr_max_nits = m->maxLuminance; rn_hdr_min_nits = m->minLuminance; }
-}
