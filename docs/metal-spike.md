@@ -158,5 +158,33 @@ here. Two fixes came with it: the capture no longer waits for a ray tracing pipe
 framework's `ShowCursor` no longer deadlocks with a mouse move at startup (framework branch `metal-spike` on the
 fork).
 
+**Performance against KosmicKrisp (2026-12-08):** both builds from the same scripted run, standing in the first
+corridor of resource_ops at 1275x825, vsync off on both (`+r_swapInterval 0`; KosmicKrisp turns the game's adaptive
+vsync into immediate presents, the Metal renderer into vsync on, so it was set explicitly), no frame cap
+(`RT_MAX_FPS=0` on the KosmicKrisp build), three runs each, alternating, 25 s measured in each. Frame and GPU times
+come from Apple's Metal Performance HUD log (`MTL_HUD_ENABLED=1 MTL_HUD_LOG_ENABLED=1`), which measures both builds
+the same way; CPU time from the process's CPU seconds; memory from `footprint`. M3 Pro, macOS 27.2.
+
+| | Metal | KosmicKrisp | |
+|---|---|---|---|
+| frame rate | 196 fps (192-200) | 183 fps (181-186) | +7% |
+| GPU time per frame | 3.34 ms | 4.60 ms | -27% |
+| CPU time per frame (all threads) | 18.1 ms | 21.0 ms | -14% |
+| 99th percentile frame time | 5.4-9.0 ms | 8.2-8.3 ms | about the same |
+| memory footprint | 5.50 GB | 5.21 GB | +0.3 GB |
+
+Both builds are CPU-bound here: a frame takes about 5 ms and the GPU about 3.3-4.6 ms of it. A CPU profile (`sample`
+at 10-20 ms, self time from the call tree) puts 78% of the busy CPU time in the game's own translated code on both
+builds; the graphics stack is small on both (Metal: our renderer and the runtime 2.4%, Apple's Metal driver 3.5%;
+KosmicKrisp: the driver and the Vulkan loader 1.4%, the runtime 1.0%, Apple's Metal driver 3.2%). So in this scene
+the renderer's CPU cost isn't what limits the frame rate, and engine-level hooks for draws wouldn't buy much; the
+faster GPU work is the real gain. Why the GPU time is lower isn't known yet (the shaders go through SPIRV-Cross here,
+through Mesa's compiler on KosmicKrisp). The extra 0.3 GB matches the HUD's GPU allocation (3,051 against 2,763 MB).
+
+Not covered: busier scenes (combat, large areas), higher resolutions (where the GPU difference should matter more),
+power draw, and other Macs.
+
 **Not done or checked yet:**
+- why Metal allocates 0.3 GB more GPU memory, and why its GPU time is lower;
+- the benchmark in busier scenes and at higher resolutions;
 - a double-click launch of the installed Metal app (only started with its exe and game folder as arguments).
