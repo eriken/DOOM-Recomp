@@ -889,10 +889,16 @@ void I_vulkan_1_dll_vkCmdCopyAccelerationStructureKHR(CPU *c) {
 void I_vulkan_1_dll_vkCmdBindPipeline(CPU *c) {
     RnCmd *cmd = PTR(A0);
     if (cmd && (uint32_t)A1 == VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR) cmd->rt_pipe = PTR(A2);
+    else if (cmd) { extern void rn_vk_bind_pipeline(RnCmd *, uint32_t, void *); rn_vk_bind_pipeline(cmd, (uint32_t)A1, PTR(A2)); }
 }
 void I_vulkan_1_dll_vkCmdBindDescriptorSets(CPU *c) {
     RnCmd *cmd = PTR(A0);
-    if (!cmd || (uint32_t)A1 != VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR) return;
+    if (cmd && (uint32_t)A1 != VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR) {
+        extern void rn_vk_bind_sets(RnCmd *, uint32_t, uint32_t, uint32_t, const uint64_t *, uint32_t, const uint32_t *);
+        rn_vk_bind_sets(cmd, (uint32_t)A1, (uint32_t)A3, (uint32_t)AN(4), PTR(AN(5)), (uint32_t)AN(6), AN(6) ? PTR(AN(7)) : NULL);
+        return;
+    }
+    if (!cmd) return;
     uint32_t first = (uint32_t)A3, n = (uint32_t)AN(4);
     const uint64_t *sets = PTR(AN(5));
     for (uint32_t i = 0; i < n && first + i < 8; i++) cmd->rt_sets[first + i] = PTR(sets[i]);

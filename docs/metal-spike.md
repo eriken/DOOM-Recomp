@@ -1,4 +1,4 @@
-# Metal renderer spike (DOOM 2016 on DOOM Eternal's renderer)
+# Metal renderer for DOOM 2016 (from DOOM Eternal's renderer)
 
 Branch `metal-spike`, from `main`. Framework moved to `c9854e3`, the commit DOOM-Eternal-Recomp uses.
 
@@ -61,3 +61,39 @@ The port is smaller than Eternal's. Two ways to do the remaining work:
 
 A plausible plan: API level first to get pictures, then engine-level natives where profiling shows Vulkan-style
 state tracking costs time.
+
+## Step 2: render passes, pipelines, draws (2026-12-08)
+
+`src/render/rn_vk.m` implements DOOM 2016's Vulkan 1.0 recording at the API level and replaces the spike's
+stand-ins (`rn_spike2016.m` is gone):
+- render passes (one subpass), framebuffers, `vkCmdBeginRenderPass` / `End` with load and store ops and clears;
+- shader modules (Eternal's `RnShader`, so capture, the manifest and late conversion work as in Eternal), pipeline
+  layouts, graphics and compute pipelines through Eternal's builder (`rn_pipeline_graphics` / `rn_pipeline_compute`,
+  now callable from outside `rn_pipeline.m`);
+- command buffers: begin, end, and submit in submission order, with fences;
+- bound state: the pipeline, descriptor sets with dynamic offsets, vertex and index buffers, dynamic viewport,
+  scissor, stencil reference and compare mask, depth bias;
+- `vkCmdDrawIndexed`, `vkCmdDrawIndexedIndirect`, `vkCmdDispatch`, buffer and image copies;
+- a real swapchain: textures of ours, copied into the window layer's drawable at `vkQueuePresentKHR` (Metal 3 and 4).
+
+`tools/shaders.py` now strips the SPIR-V debug names first. DOOM 2016's shaders keep theirs, and the converter matches
+argument-buffer fields to the reflection by SPIR-V id. The SPIR-V USCALED and SSCALED vertex formats are now mapped.
+
+To build and run it:
+
+    make RENDERER=metal -j10 boot
+    RT_RN_SHADER_DUMP=1 ./build-metal/boot orig.exe <game dir>    # once: collects the SPIR-V
+    make RENDERER=metal shaders                                   # converts it to Metal source
+    ./build-metal/boot orig.exe <game dir> +com_skipIntroVideo 1
+
+**Result:** the main menu renders on Metal at 60 fps on Metal 4 and on Metal 3 (`RT_RN_METAL3=1`), and no Vulkan
+command is left as a trap. In the menu, 647 shaders convert (0 failures), 199 of 200 pipelines are made, and over
+200,000 draws run with no GPU errors.
+
+**Not done or checked yet:**
+- gameplay (a level), and comparing frames against the KosmicKrisp build;
+- one pipeline fails: a vertex attribute at location 4 is missing from the vertex descriptor;
+- occlusion queries return 0 (`vkCmdBeginQuery` / `End` do nothing);
+- `GraphicsAPIWrapper_Vulkan_PC.cpp(1374)` still asserts every few thousand frames;
+- the surface-extent asserts at startup;
+- the app bundle (`make app` doesn't carry the shaders yet) and the installer.

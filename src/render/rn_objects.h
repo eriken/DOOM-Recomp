@@ -75,6 +75,7 @@ typedef struct RnCmd {
     // the ray tracing bind point (rn_rt.m): pipeline and descriptor sets
     void *rt_pipe; void *rt_sets[8];
     void *at[3];        // Metal 4: its encoders' argument tables (vertex, fragment, compute; rn_mtl.m)
+    struct RnVk *vk;    // DOOM 2016: what the engine has bound and set on it, the Vulkan way (rn_vk.m)
 } RnCmd;
 
 typedef struct RnSync {

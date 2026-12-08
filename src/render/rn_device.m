@@ -343,6 +343,9 @@ void I_vulkan_1_dll_vkGetPhysicalDeviceFeatures2(CPU *c) {
     fill_features_chain(f->pNext);
 }
 
+// vkGetPhysicalDeviceFeatures(physicalDevice, VkPhysicalDeviceFeatures*): DOOM 2016 asks the Vulkan 1.0 way
+void I_vulkan_1_dll_vkGetPhysicalDeviceFeatures(CPU *c) { fill_features(PTR(A1)); }
+
 // vkGetPhysicalDeviceQueueFamilyProperties(physicalDevice, count, props): one family that does everything, with a
 // queue each for the engine's graphics, async compute and transfer work (each an MTLCommandQueue)
 void I_vulkan_1_dll_vkGetPhysicalDeviceQueueFamilyProperties(CPU *c) {

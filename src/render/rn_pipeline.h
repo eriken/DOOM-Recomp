@@ -54,3 +54,9 @@ typedef struct RnPipeline {
     void *_Atomic *dss_mask;        // [256] id<MTLDepthStencilState>
 } RnPipeline;
 void *rn_pipeline_dss(RnPipeline *p, uint32_t mask);   // id<MTLDepthStencilState> for this stencil mask
+// a pipeline from the API's create info (rn_pipeline.m): NULL if it could not be made. The render pass is an RnPassInfo
+// (DOOM 2016: rn_vk.m's render passes start with one).
+RnPipeline *rn_pipeline_graphics(const VkGraphicsPipelineCreateInfo *ci);
+RnPipeline *rn_pipeline_compute(const VkComputePipelineCreateInfo *ci);
+// a shader object from SPIR-V (rn_shader.m): captured with RT_RN_SHADER_DUMP, converted late if the library lacks it
+RnShader *rn_shader_new(const void *data, size_t size, const char *name);

@@ -22,6 +22,9 @@
 !/tools/native_gog.txt
 !/tools/patches_gog.txt
 !/tools/vk_names.py
+!/tools/shaders.py
+!/tools/rt_shaders.py
+!/tools/rt_glue.py
 !/tests/
 .DS_Store
 __pycache__/

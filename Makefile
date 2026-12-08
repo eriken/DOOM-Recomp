@@ -62,6 +62,20 @@ $(BUILD)/librender.a: $(RENDER_OBJ)
 	rm -f $@; ar rcs $@ $^
 render: $(BUILD)/librender.a
 .PHONY: render
+
+# Shaders: a run with RT_RN_SHADER_DUMP=1 collects the engine's SPIR-V; `make RENDERER=metal shaders` converts it to
+# Metal source in build-metal/shaders/source (tools/shaders.py), which the app compiles when it starts. SPIRV-Cross is
+# built from the framework's copy (framework/third_party/spirv-cross).
+SPIRV_DIR ?= $(HOME)/Library/Caches/DOOM-recomp-metal/spirv
+SPIRV_CROSS ?= $(BUILD)/spirv-cross/spirv-cross
+$(BUILD)/spirv-cross/spirv-cross:
+	git -C $(FW) submodule update --init third_party/spirv-cross
+	cmake -S $(FW)/third_party/spirv-cross -B $(BUILD)/spirv-cross -G Ninja -DCMAKE_BUILD_TYPE=Release \
+	    -DSPIRV_CROSS_ENABLE_TESTS=OFF -DSPIRV_CROSS_SHARED=OFF -DSPIRV_CROSS_STATIC=ON -DSPIRV_CROSS_CLI=ON
+	ninja -C $(BUILD)/spirv-cross spirv-cross
+shaders: $(SPIRV_CROSS)
+	$(PYTHON) -I tools/shaders.py $(SPIRV_DIR) $(BUILD)/shaders --source --spirv-cross $(SPIRV_CROSS)
+.PHONY: shaders
 endif
 # The game synchronizes its threads through integer flags and locks, so float and vector accesses don't need
 # x86 ordering (see the framework README, "Memory ordering")

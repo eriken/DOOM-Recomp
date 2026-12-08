@@ -77,13 +77,16 @@ void rn_shader_create(CPU *c) {
     if (old) { free(old->spirv); free(old); wr64(out, 0); }
     int64_t size = (int64_t)rd64(blob + 8);
     if (size <= 0) return;
-    const uint8_t *data = PTR(rd64(blob));
+    wr64(out, RN_TOKEN(rn_shader_new(PTR(rd64(blob)), (size_t)size, name ? (const char *)PTR(name) : NULL)));
+}
+RnShader *rn_shader_new(const void *data_, size_t size, const char *name) {
+    const uint8_t *data = data_;
     RnShader *s = calloc(1, sizeof *s);
     s->spirv = malloc((size_t)size);
     memcpy(s->spirv, data, (size_t)size);
     s->words = (uint32_t)(size / 4);
     s->hash = fnv64(data, (size_t)size);
-    if (name) strlcpy(s->name, PTR(name), sizeof s->name);
+    if (name) strlcpy(s->name, name, sizeof s->name);
     if (rn_capturing()) {
         capture_last = rn_now(); capture_n++;
         static _Atomic int started;
@@ -105,5 +108,5 @@ void rn_shader_create(CPU *c) {
     if (!rn_capturing()) { extern void rn_shader_late(uint64_t, const void *, size_t, const char *); rn_shader_late(s->hash, data, (size_t)size, s->name); }
     static _Atomic uint64_t n;
     if (rn_trace && ++n % 500 == 0) RN_LOG("shaders: %llu created\n", n);
-    wr64(out, RN_TOKEN(s));
+    return s;
 }

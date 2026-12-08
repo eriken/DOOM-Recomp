@@ -169,7 +169,7 @@ void *rn_library_function(const char *name) {
 // The install collects the engine's shaders by starting it once (the capture run), and the engine creates a few only
 // later (the tone map table's compute shader, on entering a level). One of those is converted when the engine creates
 // it: tools/shaders.py --one (the app carries the tools and SPIRV-Cross: Resources/shadertools; a build in the
-// repository uses tools/), kept in ~/Library/Application Support/doom-eternal-recomp/shaders-late, compiled by macOS.
+// repository uses tools/), kept in ~/Library/Application Support/doom-recomp-metal/shaders-late, compiled by macOS.
 // A moment's wait the first time, nothing after.
 typedef struct Late { struct Late *next; RnShaderInfo info; void *fn; } Late;
 static Late *late;
@@ -191,7 +191,7 @@ void rn_shader_late(uint64_t hash, const void *spirv, size_t size, const char *n
     if (late_find(hash)) { pthread_mutex_unlock(&one); return; }
     uint64_t t0 = rn_now();
     char dir[1024], spv[1100], msl[1100], man[1100];
-    snprintf(dir, sizeof dir, "%s/Library/Application Support/doom-eternal-recomp", getenv("HOME") ? getenv("HOME") : "/tmp");
+    snprintf(dir, sizeof dir, "%s/Library/Application Support/doom-recomp-metal", getenv("HOME") ? getenv("HOME") : "/tmp");
     mkdir(dir, 0755); strlcat(dir, "/shaders-late", sizeof dir); mkdir(dir, 0755);
     snprintf(spv, sizeof spv, "%s/%016llx.spv", dir, (unsigned long long)hash);
     snprintf(msl, sizeof msl, "%s/%016llx.metal", dir, (unsigned long long)hash);
@@ -308,6 +308,16 @@ static MTLVertexFormat vertex_format(VkFormat f) {
     case VK_FORMAT_R8G8_UINT: return MTLVertexFormatUChar2;
     case VK_FORMAT_A2B10G10R10_UNORM_PACK32: return MTLVertexFormatUInt1010102Normalized;
     case VK_FORMAT_A2B10G10R10_SNORM_PACK32: return MTLVertexFormatInt1010102Normalized;
+    // USCALED / SSCALED (DOOM 2016): integers the shader reads as floats; Metal converts them the same way
+    case VK_FORMAT_R8G8_USCALED: return MTLVertexFormatUChar2;
+    case VK_FORMAT_R8G8B8A8_USCALED: return MTLVertexFormatUChar4;
+    case VK_FORMAT_R8G8B8A8_SSCALED: return MTLVertexFormatChar4;
+    case VK_FORMAT_R16G16_USCALED: return MTLVertexFormatUShort2;
+    case VK_FORMAT_R16G16_SSCALED: return MTLVertexFormatShort2;
+    case VK_FORMAT_R16G16B16A16_USCALED: return MTLVertexFormatUShort4;
+    case VK_FORMAT_R16G16B16A16_SSCALED: return MTLVertexFormatShort4;
+    case VK_FORMAT_R16_SFLOAT: return MTLVertexFormatHalf;
+    case VK_FORMAT_R8G8B8A8_SRGB: return MTLVertexFormatUChar4Normalized;
     default: return MTLVertexFormatInvalid;
     }
 }
@@ -352,7 +362,7 @@ static bool is_depth(MTLPixelFormat f) {
     return f == MTLPixelFormatDepth32Float || f == MTLPixelFormatDepth16Unorm || f == MTLPixelFormatDepth32Float_Stencil8;
 }
 
-static RnPipeline *graphics(const VkGraphicsPipelineCreateInfo *ci) {
+RnPipeline *rn_pipeline_graphics(const VkGraphicsPipelineCreateInfo *ci) {
     id<MTLDevice> dev = RN_OBJ(id<MTLDevice>, rn_gpu.mtl);
     RnPipeline *p = calloc(1, sizeof *p);
     MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
@@ -506,7 +516,7 @@ void *rn_pipeline_dss(RnPipeline *p, uint32_t mask) {
 void rn_pipeline_create(uint32_t count, uint64_t infos, uint64_t out) {
     @autoreleasepool {
         for (uint32_t i = 0; i < count; i++) {
-            RnPipeline *p = graphics((const VkGraphicsPipelineCreateInfo *)PTR(infos) + i);
+            RnPipeline *p = rn_pipeline_graphics((const VkGraphicsPipelineCreateInfo *)PTR(infos) + i);
             wr64(out + 8ull * i, RN_TOKEN(p));
         }
     }
@@ -533,8 +543,7 @@ uint64_t rn_pass_token_desc(uint64_t desc) {
 }
 
 // patched vkCreateComputePipelines site in 141c2f610 (the program's compute stage, prog+0x2b50): description -> out
-void rn_compute_create(uint64_t info, uint64_t out) {
-    const VkComputePipelineCreateInfo *ci = PTR(info);
+RnPipeline *rn_pipeline_compute(const VkComputePipelineCreateInfo *ci) {
     RnShader *s = (RnShader *)(uintptr_t)ci->stage.module;
     RnPipeline *p = NULL;
     @autoreleasepool {
@@ -555,5 +564,6 @@ void rn_compute_create(uint64_t info, uint64_t out) {
             }
         }
     }
-    wr64(out, RN_TOKEN(p));
+    return p;
 }
+void rn_compute_create(uint64_t info, uint64_t out) { wr64(out, RN_TOKEN(rn_pipeline_compute(PTR(info)))); }
