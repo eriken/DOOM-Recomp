@@ -202,8 +202,24 @@ clang's profile counters) showed which of its 522 functions ran; what never coul
 `src/render` went from about 8,100 to 4,000 lines. The shader conversion's output is byte for byte the same, and Metal
 4, Metal 3 and the KosmicKrisp build all render the first level as before.
 
+**Across the game (2026-12-08, Metal 4 unless said, M3 Pro):** scripted runs in a copy of the save folder
+(`DOOM_DATA_DIR`), so no test touched the real saves. Every run: no Vulkan call without a native, no GPU error, no
+shader missing from the library, no failed pipeline.
+- New campaign into The UAC (Metal 4 and Metal 3): the opening (depth of field, the slab, breaking the chains), the
+  pistol and the first zombies, a checkpoint save, death, the death menu, reload from the checkpoint. The reload's
+  black loading screen is the same on KosmicKrisp.
+- Resource Operations from a save, with each anti-aliasing mode (`r_antialiasing` 0-3 and the default), with
+  motion blur, depth of field, SSR, SSDO, bloom, chromatic aberration, film grain and decals off, and fullscreen
+  (the framework's emulated 1275x825 display mode scaled to the screen, as on KosmicKrisp).
+- The Bink intro videos and the legal screen, played (not skipped).
+- 8 minutes in a level: footprint flat at 5.41-5.42 GB, renderer memory steady once the level is loaded.
+
+Not reachable from a script: the other levels. `devmap` only works in developer mode, which the engine enters only
+when it loads a save made in developer mode, so the remaining 11 missions need saves or someone playing.
+
 **Not done or checked yet:**
 - why Metal allocates 0.3 GB more GPU memory, and why its GPU time is lower;
 - the benchmark in busier scenes and at higher resolutions;
+- the levels after Resource Operations (see "Across the game");
 - shaders the engine creates after the capture run are converted with `tools/shaders.py`, which the app finds only
   next to its build (the app does not carry `Resources/shadertools`): an app moved away from its source tree misses them.
