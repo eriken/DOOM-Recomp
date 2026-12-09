@@ -251,3 +251,19 @@ trials: `game/sp/challenges/ch01b` to `ch12`.
 
 First result: Argent Energy Tower played on Metal 4 at 120 fps, with all 200 pipelines made, no shader the library
 lacked and no GPU error.
+
+**All campaign maps (2026-12-09, Metal 4, M3 Pro, 1280x720 window):** each of the 14 maps loaded with `+map`, past
+the loading screen, the Dev Mode notice and the menu, about 45 s in the level with screenshots. On every map: all
+200 pipelines made, no shader the library lacked (nothing converted late), no GPU error and no renderer
+complaint after the level loaded. 13 maps rendered in the level as expected (lighting, fog, sky, fire, glass,
+HUD, weapon), at 118-200 fps: intro, resource_ops, resource_ops_foundry, surface1, argent_tower, blood_keep,
+bfg_division, lazarus, blood_keep_b, blood_keep_c, titan, polar_core, lazarus_2.
+
+`surface2` (Argent Facility (Destroyed)) started with `map` or `devmap` shows a black scene with "Hell on Mars",
+then the death menu, and the scripted Enter reloads the checkpoint in a loop. The KosmicKrisp build of the same
+branch (`build/boot`, with `build/kosmickrisp` linked to the main checkout's driver) does the same, so this is how
+that map starts from a command, not the renderer; KosmicKrisp ran it at 1-4 fps, Metal at 120. Reaching it needs
+another start (a save from the end of blood_keep, or god mode) to be checked.
+
+Not covered by this pass: playing through the levels (combat, bosses, cutscenes beyond the start), level-to-level
+transitions at a mission's end, and the Rune trials.
