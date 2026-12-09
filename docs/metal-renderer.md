@@ -218,7 +218,6 @@ The other levels were reached later with developer commands (below: every campai
 
 **Not done or checked yet** (as of 2026-12-09):
 - playing through the levels: combat-heavy fights, bosses, cutscenes past each level's start;
-- `surface2` in the level (it dies at its start when loaded by command, on KosmicKrisp too);
 - the developer-command patches for the Steam release (GOG addresses only so far);
 - why Metal allocates 0.3 GB more GPU memory, and why its GPU time is lower;
 - the benchmark in busier scenes and at higher resolutions.
