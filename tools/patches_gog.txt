@@ -6,3 +6,11 @@
 1410fdbe7 C.rbx = 0x1423414b8ull;
 # ... and select entry (r_renderAPI - 1): with OpenGL gone, Vulkan (r_renderAPI 1) is entry 0.
 1410fdcc8 C.rdx = (uint32_t)((uint32_t)C.rax ? (uint32_t)C.rax - 1 : 0);
+
+# DOOM_DEV_COMMANDS=1 (src/game.c): developer commands for testing. Running a command (F_1402984c0), a production
+# build looks it up only among the commands registered for production: the developer ones (map, devmap,
+# nextmap, god, noclip, ...) are registered too, but come back as unknown. With the switch, look among all
+# (cmovz r15d, edx: list offset 8 rather than 0x20) ...
+14029852a { extern int doom_dev_commands(void); if (zf || doom_dev_commands()) C.r15 = (uint32_t)C.rdx; }
+# ... and pass the Dev Mode check a developer command meets (F_14029a040: cmp dword [devMode_enable's value], 0).
+14029a044 { extern int doom_dev_commands(void); zf = rd32(0x14583b090ull) == 0 && !doom_dev_commands(); }

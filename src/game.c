@@ -38,3 +38,18 @@ const RtGame rt_game = {
     .steam_offline_logged_off = 1,
     .offline_no_http = 1,
 };
+
+// DOOM_DEV_COMMANDS=1: the engine's developer commands (map, devmap, nextmap, god, noclip, ...) for testing, as
+// in Dev Mode, which a production build otherwise enters only by loading a save made in it. Read by two
+// instruction patches (tools/patches_gog.txt): the command system then looks a command up among all of them,
+// not only the production ones, and lets a developer command run. Off, the game is unchanged.
+// The engine marks every save made in Dev Mode as "cheat" for good, so the switch works only with a save folder
+// of its own (DOOM_DATA_DIR): the player's own saves are never touched.
+int doom_dev_commands(void) {
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("DOOM_DEV_COMMANDS"), *d = getenv("DOOM_DATA_DIR");
+        on = e && *e && *e != '0' && d && *d;
+    }
+    return on;
+}

@@ -1,6 +1,6 @@
 # Metal renderer for DOOM 2016 (from DOOM Eternal's renderer)
 
-Branch `metal-spike`, from `main`. Framework moved to `c9854e3`, the commit DOOM-Eternal-Recomp uses.
+Branch `metal-renderer` (first `metal-spike`), from `main`. Framework moved to `c9854e3`, the commit DOOM-Eternal-Recomp uses.
 
 ## What was done
 
@@ -155,7 +155,7 @@ it starts, and quits by itself after about 15 seconds; `make shaders` converts t
 `clang++` alone (no cmake or ninja), so Apple's Command Line Tools are still all a user needs. A clean build from the
 installer's source made an app that played the level at 120 fps, and its shaders were identical to the ones tested
 here. Two fixes came with it: the capture no longer waits for a ray tracing pipeline DOOM 2016 never creates, and the
-framework's `ShowCursor` no longer deadlocks with a mouse move at startup (framework branch `metal-spike` on the
+framework's `ShowCursor` no longer deadlocks with a mouse move at startup (framework branch `metal-renderer` on the
 fork).
 
 **Performance against KosmicKrisp (2026-12-08):** both builds from the same scripted run, standing in the first
@@ -214,8 +214,7 @@ shader missing from the library, no failed pipeline.
 - The Bink intro videos and the legal screen, played (not skipped).
 - 8 minutes in a level: footprint flat at 5.41-5.42 GB, renderer memory steady once the level is loaded.
 
-Not reachable from a script: the other levels. `devmap` only works in developer mode, which the engine enters only
-when it loads a save made in developer mode, so the remaining 11 missions need saves or someone playing.
+The other levels are reachable with developer commands (below).
 
 **Not done or checked yet:**
 - why Metal allocates 0.3 GB more GPU memory, and why its GPU time is lower;
@@ -228,3 +227,24 @@ when it loads a save made in developer mode, so the remaining 11 missions need s
 Metal compiler. Test: the app copied out of the repository, one shader taken out of its copy's manifest, run with its
 own data folder. The app converted and compiled that shader by itself in 0.20 s and kept it in
 `~/Library/Application Support/doom-recomp-metal/shaders-late`.
+
+**Any level, for testing (2026-12-09):** `DOOM_DEV_COMMANDS=1` turns on the engine's developer commands (`map`,
+`devmap`, `nextmap`, `god`, `noclip`, ...). A production build registers them but looks commands up only among the
+production ones, so they came back as unknown commands. Two instruction patches in `tools/patches_gog.txt` (GOG
+release only so far) make it look among all of them and pass the Dev Mode check; `+devMode_enable 1` lets the
+engine enter Dev Mode. The switch works only with a save folder of its own (`DOOM_DATA_DIR`), because the engine
+marks every save made in Dev Mode as "cheat" for good. Without the switch the game is unchanged.
+
+    DOOM_DEV_COMMANDS=1 DOOM_DATA_DIR=<scratch copy of the save folder> \
+    RT_INPUT_SCRIPT="50000:space,6000:enter,2500:enter,8000:shot=/path/level.ppm" \
+    ./build-metal/boot orig.exe <game dir> +com_skipIntroVideo 1 +devMode_enable 1 +map game/sp/argent_tower/argent_tower
+
+The level's loading screen waits for SPACE, then a notice about achievements and Dev Mode waits for Enter (Accept),
+and the in-game menu behind it for Enter (Resume). A copy of an existing save folder skips the first-run
+brightness screen. The campaign's maps (from the game's resource index, alphabetical): `argent_tower`,
+`bfg_division`, `blood_keep`, `blood_keep_b`, `blood_keep_c`, `intro`, `lazarus`, `lazarus_2`, `polar_core`,
+`resource_ops`, `resource_ops_foundry`, `surface1`, `surface2`, `titan`, each as `game/sp/<name>/<name>`; the Rune
+trials: `game/sp/challenges/ch01b` to `ch12`.
+
+First result: Argent Energy Tower played on Metal 4 at 120 fps, with all 200 pipelines made, no shader the library
+lacked and no GPU error.
