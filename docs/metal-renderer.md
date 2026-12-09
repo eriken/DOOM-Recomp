@@ -214,12 +214,15 @@ shader missing from the library, no failed pipeline.
 - The Bink intro videos and the legal screen, played (not skipped).
 - 8 minutes in a level: footprint flat at 5.41-5.42 GB, renderer memory steady once the level is loaded.
 
-The other levels are reachable with developer commands (below).
+The other levels were reached later with developer commands (below: every campaign map and the Rune trials).
 
-**Not done or checked yet:**
+**Not done or checked yet** (as of 2026-12-09):
+- playing through the levels: combat-heavy fights, bosses, cutscenes past each level's start;
+- moving to the next mission at a level's end (a level loaded from inside a running one);
+- `surface2` in the level (it dies at its start when loaded by command, on KosmicKrisp too);
+- the developer-command patches for the Steam release (GOG addresses only so far);
 - why Metal allocates 0.3 GB more GPU memory, and why its GPU time is lower;
-- the benchmark in busier scenes and at higher resolutions;
-- the levels after Resource Operations (see "Across the game");
+- the benchmark in busier scenes and at higher resolutions.
 
 **Late shaders in a moved app (2026-12-09):** the app now carries the converter, `shaders.py` and SPIRV-Cross, in
 `Contents/Resources/shadertools`, where `rn_shader_late` already looked first. The installer's build gets it through
@@ -266,4 +269,16 @@ that map starts from a command, not the renderer; KosmicKrisp ran it at 1-4 fps,
 another start (a save from the end of blood_keep, or god mode) to be checked.
 
 Not covered by this pass: playing through the levels (combat, bosses, cutscenes beyond the start), level-to-level
-transitions at a mission's end, and the Rune trials.
+transitions at a mission's end, and the Rune trials (tested next).
+
+**Upstream framework merged (2026-12-09):** the framework's `metal-renderer` branch took upstream `main` (the opt-in
+frame cap, the haptics switch, upstream's fix for the same ShowCursor deadlock, the Steam ownership check and a
+translator update). After regenerating and rebuilding, Argent Energy Tower rendered as before at 120 fps.
+
+**Rune trials (2026-12-09, Metal 4, M3 Pro, 1280x720 window):** all 12 (`game/sp/challenges/ch01b`, `ch02`, `ch03`,
+`ch04b`, `ch05` to `ch12`, loaded with `+map game/sp/challenges/<name>`) loaded and went into the trial. On every
+one: all 200 pipelines made, no shader the library lacked, no GPU error, no Vulkan call without a native. In the
+trials (Hell and UAC arenas, imps and other demons, fire, particles, timer and objective HUD) frames ran at 120-200
+fps. With nobody playing, each trial's timer runs out and its results screen offers Retry; the scripted Enter takes
+it, so some runs ended on the reload's loading screen (about 50 fps there). Those runs' trials were watched in the
+level and rendered correctly.
