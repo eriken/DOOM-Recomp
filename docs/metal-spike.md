@@ -221,5 +221,10 @@ when it loads a save made in developer mode, so the remaining 11 missions need s
 - why Metal allocates 0.3 GB more GPU memory, and why its GPU time is lower;
 - the benchmark in busier scenes and at higher resolutions;
 - the levels after Resource Operations (see "Across the game");
-- shaders the engine creates after the capture run are converted with `tools/shaders.py`, which the app finds only
-  next to its build (the app does not carry `Resources/shadertools`): an app moved away from its source tree misses them.
+
+**Late shaders in a moved app (2026-12-09):** the app now carries the converter, `shaders.py` and SPIRV-Cross, in
+`Contents/Resources/shadertools`, where `rn_shader_late` already looked first. The installer's build gets it through
+`make app` too. Converting one shader needs only `python3` (Command Line Tools) and SPIRV-Cross, not Apple's offline
+Metal compiler. Test: the app copied out of the repository, one shader taken out of its copy's manifest, run with its
+own data folder. The app converted and compiled that shader by itself in 0.20 s and kept it in
+`~/Library/Application Support/doom-recomp-metal/shaders-late`.

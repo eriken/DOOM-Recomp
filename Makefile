@@ -81,8 +81,17 @@ shaders: $(SPIRV_CROSS)
 .PHONY: shaders
 # The app carries the Metal source in Contents/Resources/shaders_msl (rn_pipeline.m looks there first) and no Vulkan
 # driver; a cold start compiles it once (about a second), macOS keeps the result.
-APP_FLAGS += --no-vulkan --resource $(BUILD)/shaders/source=shaders_msl
-app: $(BUILD)/shaders/source/manifest.txt
+# It also carries the converter (shaders.py and SPIRV-Cross) in Contents/Resources/shadertools, for a shader the
+# engine creates after the capture run (rn_shader_late, rn_pipeline.m): an app moved away from its source tree
+# still converts it.
+APP_FLAGS += --no-vulkan --resource $(BUILD)/shaders/source=shaders_msl --resource $(BUILD)/shadertools=shadertools
+app: $(BUILD)/shaders/source/manifest.txt $(BUILD)/shadertools/spirv-cross $(BUILD)/shadertools/shaders.py
+$(BUILD)/shadertools/spirv-cross: $(SPIRV_CROSS)
+	@mkdir -p $(dir $@)
+	cp $< $@
+$(BUILD)/shadertools/shaders.py: tools/shaders.py
+	@mkdir -p $(dir $@)
+	cp $< $@
 $(BUILD)/shaders/source/manifest.txt:
 	@echo "no Metal shaders in $(BUILD)/shaders/source: collect them (RT_RN_SHADER_DUMP=1) and run make RENDERER=metal shaders" >&2; exit 1
 endif
