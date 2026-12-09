@@ -234,12 +234,14 @@ release only: a test aid, not meant for the Steam release or upstream) make it l
 engine enter Dev Mode. The switch works only with a save folder of its own (`DOOM_DATA_DIR`), because the engine
 marks every save made in Dev Mode as "cheat" for good. Without the switch the game is unchanged.
 
-    RT_KEEP_ACTIVE=1 DOOM_DEV_COMMANDS=1 DOOM_DATA_DIR=<scratch copy of the save folder> \
+    DOOM_DEV_COMMANDS=1 DOOM_DATA_DIR=<scratch copy of the save folder> \
     RT_INPUT_SCRIPT="50000:space,6000:enter,2500:enter,8000:shot=/path/level.ppm" \
     ./build-metal/boot orig.exe <game dir> +com_skipIntroVideo 1 +devMode_enable 1 +map game/sp/argent_tower/argent_tower
 
 The game opens its in-game menu when its window loses focus, as on Windows, and the menu then takes no scripted
-input; `RT_KEEP_ACTIVE=1` (the framework) keeps it from learning that, so a run goes on while other apps are in front.
+input, so a scripted run stalls if another app comes to the front. (The passes below used `RT_KEEP_ACTIVE=1`, a
+framework switch that kept the game from learning it lost focus; it lived on a framework test branch that has since
+been dropped, and the branch now uses upstream's framework.)
 `r_fullscreen "0"`, `r_windowWidth "1280"`, `r_windowHeight "720"` in the scratch folder's `DOOMConfig.local` keep
 the run in a small window. The level's loading screen waits for SPACE, then a notice about achievements and Dev Mode waits for Enter (Accept),
 and the in-game menu behind it for Enter (Resume). A copy of an existing save folder skips the first-run
@@ -270,7 +272,9 @@ transitions at a mission's end (since played by hand: the next mission loaded an
 
 **Upstream framework merged (2026-12-09):** the framework's `metal-renderer` branch took upstream `main` (the opt-in
 frame cap, the haptics switch, upstream's fix for the same ShowCursor deadlock, the Steam ownership check and a
-translator update). After regenerating and rebuilding, Argent Energy Tower rendered as before at 120 fps.
+translator update). After regenerating and rebuilding, Argent Energy Tower rendered as before at 120 fps. Later the
+same day the framework branch was dropped (all it still added was `RT_KEEP_ACTIVE`): this branch now points at
+upstream framework `main` (`7e2b6e3`), and Argent Energy Tower again rendered as before at 120 fps.
 
 **Rune trials (2026-12-09, Metal 4, M3 Pro, 1280x720 window):** all 12 (`game/sp/challenges/ch01b`, `ch02`, `ch03`,
 `ch04b`, `ch05` to `ch12`, loaded with `+map game/sp/challenges/<name>`) loaded and went into the trial. On every
