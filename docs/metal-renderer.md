@@ -235,11 +235,14 @@ release only so far) make it look among all of them and pass the Dev Mode check;
 engine enter Dev Mode. The switch works only with a save folder of its own (`DOOM_DATA_DIR`), because the engine
 marks every save made in Dev Mode as "cheat" for good. Without the switch the game is unchanged.
 
-    DOOM_DEV_COMMANDS=1 DOOM_DATA_DIR=<scratch copy of the save folder> \
+    RT_KEEP_ACTIVE=1 DOOM_DEV_COMMANDS=1 DOOM_DATA_DIR=<scratch copy of the save folder> \
     RT_INPUT_SCRIPT="50000:space,6000:enter,2500:enter,8000:shot=/path/level.ppm" \
     ./build-metal/boot orig.exe <game dir> +com_skipIntroVideo 1 +devMode_enable 1 +map game/sp/argent_tower/argent_tower
 
-The level's loading screen waits for SPACE, then a notice about achievements and Dev Mode waits for Enter (Accept),
+The game opens its in-game menu when its window loses focus, as on Windows, and the menu then takes no scripted
+input; `RT_KEEP_ACTIVE=1` (the framework) keeps it from learning that, so a run goes on while other apps are in front.
+`r_fullscreen "0"`, `r_windowWidth "1280"`, `r_windowHeight "720"` in the scratch folder's `DOOMConfig.local` keep
+the run in a small window. The level's loading screen waits for SPACE, then a notice about achievements and Dev Mode waits for Enter (Accept),
 and the in-game menu behind it for Enter (Resume). A copy of an existing save folder skips the first-run
 brightness screen. The campaign's maps (from the game's resource index, alphabetical): `argent_tower`,
 `bfg_division`, `blood_keep`, `blood_keep_b`, `blood_keep_c`, `intro`, `lazarus`, `lazarus_2`, `polar_core`,
