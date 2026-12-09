@@ -217,7 +217,6 @@ shader missing from the library, no failed pipeline.
 The other levels were reached later with developer commands (below: every campaign map and the Rune trials).
 
 **Not done or checked yet** (as of 2026-12-09):
-- playing through the levels: combat-heavy fights, bosses, cutscenes past each level's start;
 - why Metal allocates 0.3 GB more GPU memory, and why its GPU time is lower;
 - the benchmark in busier scenes and at higher resolutions.
 
