@@ -218,7 +218,6 @@ The other levels were reached later with developer commands (below: every campai
 
 **Not done or checked yet** (as of 2026-12-09):
 - playing through the levels: combat-heavy fights, bosses, cutscenes past each level's start;
-- the developer-command patches for the Steam release (GOG addresses only so far);
 - why Metal allocates 0.3 GB more GPU memory, and why its GPU time is lower;
 - the benchmark in busier scenes and at higher resolutions.
 
@@ -232,7 +231,7 @@ own data folder. The app converted and compiled that shader by itself in 0.20 s 
 **Any level, for testing (2026-12-09):** `DOOM_DEV_COMMANDS=1` turns on the engine's developer commands (`map`,
 `devmap`, `nextmap`, `god`, `noclip`, ...). A production build registers them but looks commands up only among the
 production ones, so they came back as unknown commands. Two instruction patches in `tools/patches_gog.txt` (GOG
-release only so far) make it look among all of them and pass the Dev Mode check; `+devMode_enable 1` lets the
+release only: a test aid, not meant for the Steam release or upstream) make it look among all of them and pass the Dev Mode check; `+devMode_enable 1` lets the
 engine enter Dev Mode. The switch works only with a save folder of its own (`DOOM_DATA_DIR`), because the engine
 marks every save made in Dev Mode as "cheat" for good. Without the switch the game is unchanged.
 
