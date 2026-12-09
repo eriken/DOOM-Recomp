@@ -218,7 +218,6 @@ The other levels were reached later with developer commands (below: every campai
 
 **Not done or checked yet** (as of 2026-12-09):
 - playing through the levels: combat-heavy fights, bosses, cutscenes past each level's start;
-- moving to the next mission at a level's end (a level loaded from inside a running one);
 - `surface2` in the level (it dies at its start when loaded by command, on KosmicKrisp too);
 - the developer-command patches for the Steam release (GOG addresses only so far);
 - why Metal allocates 0.3 GB more GPU memory, and why its GPU time is lower;
@@ -269,7 +268,8 @@ that map starts from a command, not the renderer; KosmicKrisp ran it at 1-4 fps,
 another start (a save from the end of blood_keep, or god mode) to be checked.
 
 Not covered by this pass: playing through the levels (combat, bosses, cutscenes beyond the start), level-to-level
-transitions at a mission's end, and the Rune trials (tested next).
+transitions at a mission's end (since played by hand: the next mission loaded and played), and the Rune trials
+(tested next).
 
 **Upstream framework merged (2026-12-09):** the framework's `metal-renderer` branch took upstream `main` (the opt-in
 frame cap, the haptics switch, upstream's fix for the same ShowCursor deadlock, the Steam ownership check and a
